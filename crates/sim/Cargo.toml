@@ -6,3 +6,4 @@ description = "Deterministic, engine-independent simulation for BandWurm."
 publish = false
 
 [dependencies]
+thiserror = "2"
