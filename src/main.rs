@@ -1,16 +1,23 @@
+mod build_menu;
+mod placeholder_art;
 mod simulation;
+mod world_view;
 
-use bandwurm_sim::{WORLD_HALF_HEIGHT, WORLD_HALF_WIDTH};
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use bevy::app::AppExit;
-use bevy::camera::ScalingMode;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResolution};
-use simulation::{units_to_pixels, SimulationPlugin};
+use build_menu::{BuildMenuPlugin, BuildMode};
+use simulation::{ActiveSimulation, SimulationPlugin};
+use world_view::WorldViewPlugin;
 
 const WINDOW_TITLE: &str = "BandWurm";
 const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
-const CONTROLS_HINT: &str = "WASD / Pfeiltasten: Bewegen | F11: Vollbild | ESC: Beenden";
+const CONTROLS_HINT: &str =
+    "WASD / Pfeiltasten: Bewegen | Mausrad: Zoom | F11: Vollbild | ESC: Beenden
+1-5: Gebäude wählen | Linksklick: Bauen | R: Drehen | Rechtsklick: Abreißen";
 
 fn main() {
     App::new()
@@ -25,25 +32,42 @@ fn main() {
             }),
             ..default()
         }))
-        .add_plugins(SimulationPlugin)
-        .add_systems(Startup, setup_scene)
+        .add_plugins((
+            replace_default_font,
+            SimulationPlugin {
+                seed: choose_seed(),
+            },
+            WorldViewPlugin,
+            BuildMenuPlugin,
+        ))
+        .add_systems(Startup, spawn_help)
         .add_systems(Update, handle_window_controls)
         .run();
 }
 
-fn setup_scene(mut commands: Commands) {
-    // Keeps the whole world visible at every window size.
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scaling_mode: ScalingMode::AutoMin {
-                min_width: units_to_pixels(WORLD_HALF_WIDTH * 2),
-                min_height: units_to_pixels(WORLD_HALF_HEIGHT * 2),
-            },
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
+/// Bevy's built-in font has no umlauts, so all text uses a complete one instead.
+fn replace_default_font(app: &mut App) {
+    let font = Font::from_bytes(include_bytes!("../assets/fonts/FiraSans-Regular.ttf").to_vec());
+    let mut fonts = app.world_mut().resource_mut::<Assets<Font>>();
+    if let Err(error) = fonts.insert(AssetId::default(), font) {
+        error!("could not replace the default font: {error}");
+    }
+}
 
+/// Uses the seed from the command line, or a new one for every start.
+fn choose_seed() -> u64 {
+    std::env::args()
+        .nth(1)
+        .and_then(|argument| argument.parse().ok())
+        .unwrap_or_else(|| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs())
+        })
+}
+
+fn spawn_help(mut commands: Commands, active: Res<ActiveSimulation>) {
+    let seed = active.get().map().seed();
     commands.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -55,7 +79,7 @@ fn setup_scene(mut commands: Commands) {
         },
         children![
             (
-                Text::new("Willkommen bei BandWurm!"),
+                Text::new("BandWurm"),
                 TextFont {
                     font_size: FontSize::Px(24.0),
                     ..default()
@@ -63,7 +87,7 @@ fn setup_scene(mut commands: Commands) {
                 TextColor(Color::WHITE),
             ),
             (
-                Text::new(CONTROLS_HINT),
+                Text::new(format!("{CONTROLS_HINT}\nKarte: {seed}")),
                 TextFont {
                     font_size: FontSize::Px(16.0),
                     ..default()
@@ -77,9 +101,11 @@ fn setup_scene(mut commands: Commands) {
 fn handle_window_controls(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     mut window_query: Query<&mut Window, With<PrimaryWindow>>,
+    mut build_mode: ResMut<BuildMode>,
     mut exit_writer: MessageWriter<AppExit>,
 ) {
-    if keyboard_input.just_pressed(KeyCode::Escape) {
+    // ESC first puts the selected building away and quits only without one.
+    if keyboard_input.just_pressed(KeyCode::Escape) && !build_mode.cancel() {
         exit_writer.write(AppExit::Success);
     }
 

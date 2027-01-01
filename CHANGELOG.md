@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v0.3.0
+
+- 2027-01-02 (7acf8d4): feat: add seeded ore map, building placement, camera zoom and build menu
+
 ## SemVer v0.2.0
 
-- 2027-01-02 (5f7fb59): ci: cover develop and test the simulation separately
+- 2027-01-02 (ad2954b): Merge pull request #2 from TGBox/claude/project-thread-o073pb
+- 2027-01-02 (6f3774d): ci: cover develop and test the simulation separately
 - 2027-01-02 (9e503a0): feat: move game logic into a deterministic simulation crate
 
 ## SemVer v0.1.0
