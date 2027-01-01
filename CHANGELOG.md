@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.4.0
+
+- 2027-01-02 (3af5e06): feat: simulate transport belts with lanes, curves and side merging
+
 ## SemVer v0.3.0
 
-- 2027-01-02 (7acf8d4): feat: add seeded ore map, building placement, camera zoom and build menu
+- 2027-01-02 (df2e048): feat: add seeded ore map, building placement, camera zoom and build menu
 
 ## SemVer v0.2.0
 

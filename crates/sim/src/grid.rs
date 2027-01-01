@@ -24,6 +24,16 @@ impl TilePos {
         Self::new(self.x + x, self.y + y)
     }
 
+    /// The adjacent tile in the given direction.
+    pub fn neighbor(self, direction: Direction) -> Self {
+        match direction {
+            Direction::North => self.offset(0, 1),
+            Direction::East => self.offset(1, 0),
+            Direction::South => self.offset(0, -1),
+            Direction::West => self.offset(-1, 0),
+        }
+    }
+
     pub fn chunk(self) -> ChunkPos {
         ChunkPos {
             x: self.x.div_euclid(CHUNK_SIZE),
@@ -85,6 +95,14 @@ impl Direction {
             Self::South => Self::West,
             Self::West => Self::North,
         }
+    }
+
+    pub fn opposite(self) -> Self {
+        self.clockwise().clockwise()
+    }
+
+    pub fn counterclockwise(self) -> Self {
+        self.opposite().clockwise()
     }
 }
 

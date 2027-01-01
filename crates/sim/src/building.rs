@@ -130,29 +130,25 @@ impl Buildings {
         self.revision += 1;
     }
 
-    /// Turns the building on the tile clockwise, if there is one that can turn.
-    pub(crate) fn rotate(&mut self, tile: TilePos) {
-        let Some(id) = self.by_tile.get(&tile) else {
-            return;
-        };
-        if let Some(building) = self.by_id.get_mut(id) {
-            if building.kind.has_direction() {
-                building.direction = building.direction.clockwise();
-                self.revision += 1;
-            }
+    /// Turns the building on the tile clockwise and returns it, if it can turn.
+    pub(crate) fn rotate(&mut self, tile: TilePos) -> Option<&Building> {
+        let building = self.by_id.get_mut(self.by_tile.get(&tile)?)?;
+        if !building.kind.has_direction() {
+            return None;
         }
+        building.direction = building.direction.clockwise();
+        self.revision += 1;
+        Some(building)
     }
 
-    /// Removes the building on the tile, if there is one.
-    pub(crate) fn remove(&mut self, tile: TilePos) {
-        let Some(id) = self.by_tile.get(&tile).copied() else {
-            return;
-        };
-        if let Some(building) = self.by_id.remove(&id) {
-            for tile in building.kind.footprint(building.origin) {
-                self.by_tile.remove(&tile);
-            }
-            self.revision += 1;
+    /// Removes the building on the tile and returns it, if there is one.
+    pub(crate) fn remove(&mut self, tile: TilePos) -> Option<Building> {
+        let id = *self.by_tile.get(&tile)?;
+        let building = self.by_id.remove(&id)?;
+        for tile in building.kind.footprint(building.origin) {
+            self.by_tile.remove(&tile);
         }
+        self.revision += 1;
+        Some(building)
     }
 }

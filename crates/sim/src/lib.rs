@@ -4,13 +4,17 @@
 //! and ordered collections, so the same seed and commands always produce the
 //! same world.
 
+mod belt;
 mod building;
 mod grid;
+mod item;
 mod map;
 mod player;
 
+pub use belt::{BeltItem, Belts, Lane, BELT_SPEED, ITEM_SPACING};
 pub use building::{Building, BuildingId, BuildingKind, Buildings, PlacementError};
 pub use grid::{ChunkPos, Direction, TilePos, CHUNK_SIZE};
+pub use item::{Inventory, Item};
 pub use map::{Deposit, Map, Ore};
 pub use player::{Player, PLAYER_HALF_SIZE, PLAYER_SPEED};
 
@@ -20,6 +24,8 @@ pub const TICKS_PER_SECOND: u32 = 60;
 pub const UNITS_PER_TILE: i32 = 256;
 /// Chunks generated in every direction around the player's chunk.
 pub const EXPLORED_RADIUS: i32 = 3;
+/// Number of every item that the player starts with.
+const START_ITEMS: u32 = 500;
 
 /// A player intent. Commands are the only way to influence the simulation.
 ///
@@ -36,8 +42,10 @@ pub enum Command {
     },
     /// Turns the building on the tile clockwise.
     Rotate { tile: TilePos },
-    /// Removes the building on the tile.
+    /// Removes the building on the tile. Items on it go to the player.
     Remove { tile: TilePos },
+    /// Puts an item from the player's inventory on the belt on the tile.
+    PlaceItem { tile: TilePos, item: Item },
 }
 
 /// The complete state of a running game.
@@ -46,12 +54,19 @@ pub struct Simulation {
     tick: u64,
     map: Map,
     buildings: Buildings,
+    belts: Belts,
     player: Player,
+    inventory: Inventory,
 }
 
 impl Simulation {
     /// Starts a new game on the map that belongs to the seed.
     pub fn new(seed: u64) -> Self {
+        Self::with_inventory(seed, Inventory::with_each(START_ITEMS))
+    }
+
+    /// Starts a new game in which the player carries the given items.
+    pub fn with_inventory(seed: u64, inventory: Inventory) -> Self {
         let player = Player::default();
         let mut map = Map::new(seed);
         map.generate_around(player.tile().chunk(), EXPLORED_RADIUS);
@@ -59,7 +74,9 @@ impl Simulation {
             tick: 0,
             map,
             buildings: Buildings::default(),
+            belts: Belts::default(),
             player,
+            inventory,
         }
     }
 
@@ -68,6 +85,7 @@ impl Simulation {
         for command in commands {
             self.apply(*command);
         }
+        self.belts.advance();
         self.tick += 1;
     }
 
@@ -87,6 +105,9 @@ impl Simulation {
                 direction,
             } => {
                 if self.check_placement(kind, origin).is_ok() {
+                    if kind == BuildingKind::Belt {
+                        self.belts.set(origin, direction);
+                    }
                     self.buildings.insert(Building {
                         kind,
                         origin,
@@ -94,8 +115,27 @@ impl Simulation {
                     });
                 }
             }
-            Command::Rotate { tile } => self.buildings.rotate(tile),
-            Command::Remove { tile } => self.buildings.remove(tile),
+            Command::Rotate { tile } => {
+                if let Some(building) = self.buildings.rotate(tile) {
+                    if building.kind == BuildingKind::Belt {
+                        self.belts.set(tile, building.direction);
+                    }
+                }
+            }
+            Command::Remove { tile } => {
+                if let Some(building) = self.buildings.remove(tile) {
+                    if building.kind == BuildingKind::Belt {
+                        for item in self.belts.remove(tile) {
+                            self.inventory.add(item);
+                        }
+                    }
+                }
+            }
+            Command::PlaceItem { tile, item } => {
+                if self.inventory.count(item) > 0 && self.belts.place(tile, item) {
+                    self.inventory.take(item);
+                }
+            }
         }
     }
 
@@ -121,8 +161,17 @@ impl Simulation {
         &self.buildings
     }
 
+    pub fn belts(&self) -> &Belts {
+        &self.belts
+    }
+
     pub fn player(&self) -> &Player {
         &self.player
+    }
+
+    /// Items carried by the player.
+    pub fn inventory(&self) -> &Inventory {
+        &self.inventory
     }
 }
 
@@ -187,6 +236,83 @@ mod tests {
         let first = run();
         assert_eq!(first, run());
         assert!(first.buildings().iter().count() > 0);
+    }
+
+    /// Small generator for random but repeatable test input.
+    struct Dice(u64);
+
+    impl Dice {
+        fn roll(&mut self, sides: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (self.0 >> 33) % sides
+        }
+
+        fn tile(&mut self) -> TilePos {
+            TilePos::new(self.roll(6) as i32, self.roll(6) as i32)
+        }
+    }
+
+    #[test]
+    fn no_item_is_ever_lost_or_duplicated() {
+        for seed in 0..20 {
+            let mut dice = Dice(seed);
+            let mut sim = Simulation::new(1);
+            let mut most_on_belts = 0;
+            for tick in 0..3_000 {
+                let mut commands = vec![Command::PlaceItem {
+                    tile: dice.tile(),
+                    item: Item::ALL[dice.roll(3) as usize],
+                }];
+                let direction = [
+                    Direction::North,
+                    Direction::East,
+                    Direction::South,
+                    Direction::West,
+                ][dice.roll(4) as usize];
+                commands.push(match dice.roll(12) {
+                    0..=3 => Command::Build {
+                        kind: BuildingKind::Belt,
+                        origin: dice.tile(),
+                        direction,
+                    },
+                    4 => Command::Rotate { tile: dice.tile() },
+                    5 => Command::Remove { tile: dice.tile() },
+                    _ => Command::MovePlayer { x: 0, y: 0 },
+                });
+                sim.step(&commands);
+
+                let mut counts = [0; Item::ALL.len()];
+                for belt_item in sim.belts().items() {
+                    assert!(sim.buildings().at(belt_item.tile).is_some());
+                    counts[belt_item.item as usize] += 1;
+                }
+                most_on_belts = most_on_belts.max(counts.iter().sum());
+                for item in Item::ALL {
+                    let total = sim.inventory().count(item) + counts[item as usize];
+                    assert_eq!(total, START_ITEMS, "seed {seed}, tick {tick}, {item:?}");
+                }
+            }
+            assert!(
+                most_on_belts > 50,
+                "seed {seed}: only {most_on_belts} items"
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_inventory_places_nothing() {
+        let mut sim = Simulation::with_inventory(1, Inventory::default());
+        sim.step(&[
+            build(BuildingKind::Belt, CHEST_TILE),
+            Command::PlaceItem {
+                tile: CHEST_TILE,
+                item: Item::Coal,
+            },
+        ]);
+        assert_eq!(sim.belts().items().count(), 0);
     }
 
     #[test]
