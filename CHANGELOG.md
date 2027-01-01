@@ -2,7 +2,8 @@
 
 ## SemVer v0.2.0
 
-- 2027-01-02 (b341073): feat: move game logic into a deterministic simulation crate
+- 2027-01-02 (5f7fb59): ci: cover develop and test the simulation separately
+- 2027-01-02 (9e503a0): feat: move game logic into a deterministic simulation crate
 
 ## SemVer v0.1.0
 
