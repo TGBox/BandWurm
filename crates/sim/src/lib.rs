@@ -4,8 +4,11 @@
 //! and ordered collections, so the same seed and commands always produce the
 //! same world.
 
+use std::sync::Arc;
+
 mod belt;
 mod building;
+mod content;
 mod grid;
 mod item;
 mod map;
@@ -13,8 +16,9 @@ mod player;
 
 pub use belt::{BeltItem, Belts, Lane, BELT_SPEED, ITEM_SPACING};
 pub use building::{Building, BuildingId, BuildingKind, Buildings, PlacementError};
+pub use content::{Content, ContentError, ItemDefinition, ItemShape, Recipe, RecipeId};
 pub use grid::{ChunkPos, Direction, TilePos, CHUNK_SIZE};
-pub use item::{Inventory, Item};
+pub use item::{Inventory, ItemId, ItemStack};
 pub use map::{Deposit, Map, Ore};
 pub use player::{Player, PLAYER_HALF_SIZE, PLAYER_SPEED};
 
@@ -24,8 +28,6 @@ pub const TICKS_PER_SECOND: u32 = 60;
 pub const UNITS_PER_TILE: i32 = 256;
 /// Chunks generated in every direction around the player's chunk.
 pub const EXPLORED_RADIUS: i32 = 3;
-/// Number of every item that the player starts with.
-const START_ITEMS: u32 = 500;
 
 /// A player intent. Commands are the only way to influence the simulation.
 ///
@@ -34,7 +36,7 @@ const START_ITEMS: u32 = 500;
 pub enum Command {
     /// Walks for one tick. Only the sign of each axis matters.
     MovePlayer { x: i8, y: i8 },
-    /// Builds with the bottom left corner of the footprint at `origin`.
+    /// Builds from items in the inventory, with the bottom left corner of the footprint at `origin`.
     Build {
         kind: BuildingKind,
         origin: TilePos,
@@ -42,15 +44,16 @@ pub enum Command {
     },
     /// Turns the building on the tile clockwise.
     Rotate { tile: TilePos },
-    /// Removes the building on the tile. Items on it go to the player.
+    /// Removes the building on the tile. Its cost and its items go to the player.
     Remove { tile: TilePos },
     /// Puts an item from the player's inventory on the belt on the tile.
-    PlaceItem { tile: TilePos, item: Item },
+    PlaceItem { tile: TilePos, item: ItemId },
 }
 
 /// The complete state of a running game.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Simulation {
+    content: Arc<Content>,
     tick: u64,
     map: Map,
     buildings: Buildings,
@@ -61,16 +64,18 @@ pub struct Simulation {
 
 impl Simulation {
     /// Starts a new game on the map that belongs to the seed.
-    pub fn new(seed: u64) -> Self {
-        Self::with_inventory(seed, Inventory::with_each(START_ITEMS))
+    pub fn new(seed: u64, content: Arc<Content>) -> Self {
+        let inventory = content.start_items().clone();
+        Self::with_inventory(seed, content, inventory)
     }
 
     /// Starts a new game in which the player carries the given items.
-    pub fn with_inventory(seed: u64, inventory: Inventory) -> Self {
+    pub fn with_inventory(seed: u64, content: Arc<Content>, inventory: Inventory) -> Self {
         let player = Player::default();
         let mut map = Map::new(seed);
         map.generate_around(player.tile().chunk(), EXPLORED_RADIUS);
         Self {
+            content,
             tick: 0,
             map,
             buildings: Buildings::default(),
@@ -105,6 +110,7 @@ impl Simulation {
                 direction,
             } => {
                 if self.check_placement(kind, origin).is_ok() {
+                    self.inventory.take_all(self.content.building_cost(kind));
                     if kind == BuildingKind::Belt {
                         self.belts.set(origin, direction);
                     }
@@ -124,16 +130,19 @@ impl Simulation {
             }
             Command::Remove { tile } => {
                 if let Some(building) = self.buildings.remove(tile) {
+                    for stack in self.content.building_cost(building.kind) {
+                        self.inventory.add(stack.item, stack.count);
+                    }
                     if building.kind == BuildingKind::Belt {
                         for item in self.belts.remove(tile) {
-                            self.inventory.add(item);
+                            self.inventory.add(item, 1);
                         }
                     }
                 }
             }
             Command::PlaceItem { tile, item } => {
                 if self.inventory.count(item) > 0 && self.belts.place(tile, item) {
-                    self.inventory.take(item);
+                    self.inventory.take(item, 1);
                 }
             }
         }
@@ -145,7 +154,18 @@ impl Simulation {
         kind: BuildingKind,
         origin: TilePos,
     ) -> Result<(), PlacementError> {
-        self.buildings.check_placement(&self.map, kind, origin)
+        self.buildings.check_placement(&self.map, kind, origin)?;
+        if !self
+            .inventory
+            .contains_all(self.content.building_cost(kind))
+        {
+            return Err(PlacementError::TooExpensive);
+        }
+        Ok(())
+    }
+
+    pub fn content(&self) -> &Content {
+        &self.content
     }
 
     /// Number of completed ticks.
@@ -180,6 +200,24 @@ mod tests {
     use super::*;
 
     const CHEST_TILE: TilePos = TilePos::new(2, 3);
+    /// Number of every item that the player carries in most tests.
+    const PLENTY: u32 = 100_000;
+
+    fn rich_simulation(seed: u64) -> Simulation {
+        let content = Arc::new(Content::standard());
+        let inventory = content
+            .items()
+            .map(|(item, _)| ItemStack {
+                item,
+                count: PLENTY,
+            })
+            .collect();
+        Simulation::with_inventory(seed, content, inventory)
+    }
+
+    fn item(sim: &Simulation, key: &str) -> ItemId {
+        sim.content().item_by_key(key).expect("known item")
+    }
 
     fn build(kind: BuildingKind, origin: TilePos) -> Command {
         Command::Build {
@@ -204,7 +242,7 @@ mod tests {
 
     #[test]
     fn step_advances_exactly_one_tick() {
-        let mut sim = Simulation::new(1);
+        let mut sim = rich_simulation(1);
         sim.step(&[]);
         assert_eq!(sim.tick(), 1);
         assert_eq!(*sim.player(), Player::default());
@@ -213,7 +251,7 @@ mod tests {
     #[test]
     fn replaying_the_same_commands_gives_the_same_world() {
         let run = || {
-            let mut sim = Simulation::new(42);
+            let mut sim = rich_simulation(42);
             for tick in 0..2_000_i32 {
                 let spot = TilePos::new(tick * 7 % 41 - 20, tick * 11 % 37 - 18);
                 let kind = BuildingKind::ALL[tick as usize % BuildingKind::ALL.len()];
@@ -259,12 +297,13 @@ mod tests {
     fn no_item_is_ever_lost_or_duplicated() {
         for seed in 0..20 {
             let mut dice = Dice(seed);
-            let mut sim = Simulation::new(1);
+            let mut sim = rich_simulation(1);
+            let kinds = ["iron_ore", "copper_ore", "coal"].map(|key| item(&sim, key));
             let mut most_on_belts = 0;
             for tick in 0..3_000 {
                 let mut commands = vec![Command::PlaceItem {
                     tile: dice.tile(),
-                    item: Item::ALL[dice.roll(3) as usize],
+                    item: kinds[dice.roll(3) as usize],
                 }];
                 let direction = [
                     Direction::North,
@@ -284,15 +323,15 @@ mod tests {
                 });
                 sim.step(&commands);
 
-                let mut counts = [0; Item::ALL.len()];
+                let mut on_belts = Inventory::default();
                 for belt_item in sim.belts().items() {
                     assert!(sim.buildings().at(belt_item.tile).is_some());
-                    counts[belt_item.item as usize] += 1;
+                    on_belts.add(belt_item.item, 1);
                 }
-                most_on_belts = most_on_belts.max(counts.iter().sum());
-                for item in Item::ALL {
-                    let total = sim.inventory().count(item) + counts[item as usize];
-                    assert_eq!(total, START_ITEMS, "seed {seed}, tick {tick}, {item:?}");
+                most_on_belts = most_on_belts.max(on_belts.total());
+                for item in kinds {
+                    let total = sim.inventory().count(item) + on_belts.count(item);
+                    assert_eq!(total, PLENTY, "seed {seed}, tick {tick}, {item:?}");
                 }
             }
             assert!(
@@ -303,21 +342,39 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_inventory_places_nothing() {
-        let mut sim = Simulation::with_inventory(1, Inventory::default());
+    fn building_costs_items_and_removing_returns_them() {
+        let mut sim = Simulation::new(1, Arc::new(Content::standard()));
+        let before = sim.inventory().clone();
+        sim.step(&[build(BuildingKind::Chest, CHEST_TILE)]);
+        let plate = item(&sim, "iron_plate");
+        assert!(sim.inventory().count(plate) < before.count(plate));
+        sim.step(&[Command::Remove { tile: CHEST_TILE }]);
+        assert_eq!(*sim.inventory(), before);
+    }
+
+    #[test]
+    fn an_empty_inventory_builds_and_places_nothing() {
+        let content = Arc::new(Content::standard());
+        let mut sim = Simulation::with_inventory(1, content, Inventory::default());
+        assert_eq!(
+            sim.check_placement(BuildingKind::Belt, CHEST_TILE),
+            Err(PlacementError::TooExpensive)
+        );
+        let coal = item(&sim, "coal");
         sim.step(&[
             build(BuildingKind::Belt, CHEST_TILE),
             Command::PlaceItem {
                 tile: CHEST_TILE,
-                item: Item::Coal,
+                item: coal,
             },
         ]);
+        assert_eq!(sim.buildings().iter().count(), 0);
         assert_eq!(sim.belts().items().count(), 0);
     }
 
     #[test]
     fn walking_explores_new_chunks() {
-        let mut sim = Simulation::new(1);
+        let mut sim = rich_simulation(1);
         let far = ChunkPos {
             x: EXPLORED_RADIUS + 1,
             y: 0,
@@ -331,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_building_covers_its_whole_footprint() {
-        let mut sim = Simulation::new(1);
+        let mut sim = rich_simulation(1);
         sim.step(&[build(BuildingKind::Assembler, TilePos::new(-1, -1))]);
         for tile in BuildingKind::Assembler.footprint(TilePos::new(-1, -1)) {
             let building = sim.buildings().at(tile).expect("covered tile");
@@ -342,7 +399,7 @@ mod tests {
 
     #[test]
     fn overlapping_buildings_are_rejected() {
-        let mut sim = Simulation::new(1);
+        let mut sim = rich_simulation(1);
         sim.step(&[
             build(BuildingKind::Chest, CHEST_TILE),
             build(BuildingKind::Assembler, CHEST_TILE.offset(-2, -2)),
@@ -356,7 +413,7 @@ mod tests {
 
     #[test]
     fn unexplored_ground_is_rejected() {
-        let mut sim = Simulation::new(1);
+        let mut sim = rich_simulation(1);
         let edge = TilePos::new((EXPLORED_RADIUS + 1) * CHUNK_SIZE - 1, 0);
         assert_eq!(
             sim.check_placement(BuildingKind::Assembler, edge),
@@ -368,7 +425,7 @@ mod tests {
 
     #[test]
     fn drills_need_ore() {
-        let sim = Simulation::new(1);
+        let sim = rich_simulation(1);
         assert_eq!(
             sim.check_placement(BuildingKind::Drill, find_tile(&sim, false)),
             Err(PlacementError::NoOre)
@@ -381,7 +438,7 @@ mod tests {
 
     #[test]
     fn rotating_turns_only_buildings_with_a_direction() {
-        let mut sim = Simulation::new(1);
+        let mut sim = rich_simulation(1);
         let belt_tile = CHEST_TILE.offset(1, 0);
         sim.step(&[
             build(BuildingKind::Chest, CHEST_TILE),
@@ -396,7 +453,7 @@ mod tests {
 
     #[test]
     fn removing_frees_every_tile() {
-        let mut sim = Simulation::new(1);
+        let mut sim = rich_simulation(1);
         let origin = TilePos::new(-1, -1);
         sim.step(&[
             build(BuildingKind::Assembler, origin),

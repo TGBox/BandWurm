@@ -6,4 +6,6 @@ description = "Deterministic, engine-independent simulation for BandWurm."
 publish = false
 
 [dependencies]
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }
 thiserror = "2"

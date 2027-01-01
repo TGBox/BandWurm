@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
+use serde::Deserialize;
 use thiserror::Error;
 
 use crate::{Direction, Map, TilePos};
 
 /// Everything the player can build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 pub enum BuildingKind {
     Belt,
     Drill,
@@ -37,6 +38,11 @@ impl BuildingKind {
         matches!(self, Self::Belt | Self::Drill)
     }
 
+    /// Whether the building turns items into others by recipe.
+    pub fn uses_recipes(self) -> bool {
+        matches!(self, Self::Furnace | Self::Assembler)
+    }
+
     /// All tiles covered when the bottom left corner is at `origin`.
     pub fn footprint(self, origin: TilePos) -> impl Iterator<Item = TilePos> {
         let size = self.size();
@@ -65,6 +71,8 @@ pub enum PlacementError {
     Occupied,
     #[error("a drill needs ore below it")]
     NoOre,
+    #[error("the player does not carry the required items")]
+    TooExpensive,
 }
 
 /// All buildings in the world, ordered by age.

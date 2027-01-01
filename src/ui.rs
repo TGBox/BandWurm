@@ -66,6 +66,22 @@ pub fn label(text: impl Into<String>, size: f32) -> impl Bundle {
     )
 }
 
+/// A square picture with a tint.
+pub fn icon((image, color): (Handle<Image>, Color), size: f32) -> impl Bundle {
+    (
+        ImageNode {
+            image,
+            color,
+            ..default()
+        },
+        Node {
+            width: Val::Px(size),
+            height: Val::Px(size),
+            ..default()
+        },
+    )
+}
+
 /// Replaces a text only if it differs, which avoids a new layout.
 pub fn set_text(text: &mut Mut<Text>, new: impl AsRef<str>) {
     if text.0 != new.as_ref() {

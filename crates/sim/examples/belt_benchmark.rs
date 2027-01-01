@@ -2,9 +2,10 @@
 //!
 //! Run with `cargo run --release -p bandwurm_sim --example belt_benchmark`.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bandwurm_sim::{BuildingKind, Command, Direction, Inventory, Item, Simulation, TilePos};
+use bandwurm_sim::{BuildingKind, Command, Content, Direction, ItemStack, Simulation, TilePos};
 
 const MEASURED_TICKS: u32 = 1_200;
 
@@ -32,7 +33,16 @@ fn main() {
         }
     }
 
-    let mut simulation = Simulation::with_inventory(1, Inventory::with_each(1_000_000));
+    let content = Arc::new(Content::standard());
+    let inventory = content
+        .items()
+        .map(|(item, _)| ItemStack {
+            item,
+            count: 1_000_000,
+        })
+        .collect();
+    let (ore, _) = content.items().next().expect("there are items");
+    let mut simulation = Simulation::with_inventory(1, content, inventory);
     let build: Vec<_> = belts
         .iter()
         .map(|&(origin, direction)| Command::Build {
@@ -47,10 +57,7 @@ fn main() {
 
     let fill: Vec<_> = belts
         .iter()
-        .map(|&(tile, _)| Command::PlaceItem {
-            tile,
-            item: Item::IronOre,
-        })
+        .map(|&(tile, _)| Command::PlaceItem { tile, item: ore })
         .collect();
     for _ in 0..150 {
         simulation.step(&fill);

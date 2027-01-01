@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 
 use bandwurm_sim::{
-    Building, BuildingId, BuildingKind, ChunkPos, Direction, Ore, Simulation, CHUNK_SIZE,
-    EXPLORED_RADIUS, PLAYER_HALF_SIZE,
+    Building, BuildingId, BuildingKind, ChunkPos, Direction, ItemId, ItemShape, Ore, Simulation,
+    CHUNK_SIZE, EXPLORED_RADIUS, PLAYER_HALF_SIZE,
 };
 use bevy::camera::ScalingMode;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
@@ -28,7 +28,8 @@ pub struct WorldViewPlugin;
 
 impl Plugin for WorldViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (load_art, spawn_camera_and_player).chain())
+        app.add_systems(PreStartup, load_art)
+            .add_systems(Startup, spawn_camera_and_player)
             .add_systems(
                 Update,
                 (
@@ -45,6 +46,17 @@ pub struct Art {
     ground: Handle<Image>,
     plate: Handle<Image>,
     arrow: Handle<Image>,
+    items: HashMap<ItemShape, Handle<Image>>,
+}
+
+impl Art {
+    /// The icon of an item and the color to tint it with.
+    pub fn item_icon(&self, simulation: &Simulation, item: ItemId) -> (Handle<Image>, Color) {
+        let definition = simulation.content().item(item);
+        let (red, green, blue) = definition.color;
+        let image = self.items.get(&definition.shape).cloned();
+        (image.unwrap_or_default(), Color::srgb_u8(red, green, blue))
+    }
 }
 
 #[derive(Component)]
@@ -53,11 +65,23 @@ struct GroundChunk(ChunkPos);
 #[derive(Component)]
 struct PlayerSprite;
 
-fn load_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+fn load_art(
+    mut commands: Commands,
+    active: Res<ActiveSimulation>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let content = active.get().content();
+    let ore_colors = Ore::ALL.map(|ore| {
+        let (red, green, blue) = content.item(content.ore_item(ore)).color;
+        Srgba::rgb_u8(red, green, blue)
+    });
     commands.insert_resource(Art {
-        ground: images.add(placeholder_art::ground_tileset(&Ore::ALL.map(ore_color))),
+        ground: images.add(placeholder_art::ground_tileset(&ore_colors)),
         plate: images.add(placeholder_art::building_plate()),
         arrow: images.add(placeholder_art::arrow()),
+        items: ItemShape::ALL
+            .map(|shape| (shape, images.add(placeholder_art::item_icon(shape))))
+            .into(),
     });
 }
 
@@ -80,14 +104,6 @@ fn spawn_camera_and_player(mut commands: Commands) {
         ),
         Transform::from_xyz(0.0, 0.0, PLAYER_LAYER),
     ));
-}
-
-fn ore_color(ore: Ore) -> Srgba {
-    match ore {
-        Ore::Iron => Srgba::rgb_u8(120, 150, 180),
-        Ore::Copper => Srgba::rgb_u8(200, 115, 70),
-        Ore::Coal => Srgba::rgb_u8(22, 22, 26),
-    }
 }
 
 fn building_color(kind: BuildingKind) -> Color {

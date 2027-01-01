@@ -1,4 +1,5 @@
 mod build_menu;
+mod content_loader;
 mod inventory_view;
 mod item_view;
 mod placeholder_art;
@@ -6,8 +7,10 @@ mod simulation;
 mod ui;
 mod world_view;
 
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use bandwurm_sim::{Content, Simulation};
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResolution};
@@ -26,8 +29,8 @@ const CONTROLS_HINT: &str =
 1-5: Gebäude wählen | Linksklick: Bauen oder Gegenstand ablegen | R: Drehen | Rechtsklick: Abreißen";
 
 fn main() {
-    App::new()
-        .insert_resource(ClearColor(Color::srgb_u8(26, 27, 38)))
+    let mut app = App::new();
+    app.insert_resource(ClearColor(Color::srgb_u8(26, 27, 38)))
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: WINDOW_TITLE.into(),
@@ -38,20 +41,45 @@ fn main() {
             }),
             ..default()
         }))
-        .add_plugins((
-            replace_default_font,
-            SimulationPlugin {
-                seed: choose_seed(),
+        .add_plugins(replace_default_font)
+        .init_resource::<BuildMode>()
+        .add_systems(Update, handle_window_controls);
+    match content_loader::load_content() {
+        Ok(content) => add_game(&mut app, content),
+        Err(message) => show_error(&mut app, message),
+    }
+    app.run();
+}
+
+fn add_game(app: &mut App, content: Content) {
+    app.add_plugins((
+        SimulationPlugin(Simulation::new(choose_seed(), Arc::new(content))),
+        WorldViewPlugin,
+        ItemViewPlugin,
+        UiPlugin,
+        BuildMenuPlugin,
+        InventoryViewPlugin,
+    ))
+    .add_systems(Startup, spawn_help);
+}
+
+/// Shows only a message, because the game cannot start.
+fn show_error(app: &mut App, message: String) {
+    error!("{message}");
+    app.add_systems(Startup, move |mut commands: Commands| {
+        commands.spawn(Camera2d);
+        commands.spawn((
+            Node {
+                margin: UiRect::all(Val::Auto),
+                max_width: Val::Percent(80.0),
+                ..default()
             },
-            WorldViewPlugin,
-            ItemViewPlugin,
-            UiPlugin,
-            BuildMenuPlugin,
-            InventoryViewPlugin,
-        ))
-        .add_systems(Startup, spawn_help)
-        .add_systems(Update, handle_window_controls)
-        .run();
+            children![ui::label(
+                format!("BandWurm kann nicht starten.\n\n{message}\n\nESC: Beenden"),
+                18.0
+            )],
+        ));
+    });
 }
 
 /// Bevy's built-in font has no umlauts, so all text uses a complete one instead.

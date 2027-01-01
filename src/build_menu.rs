@@ -1,9 +1,10 @@
 //! Lets the player choose a tool and use it in the world.
 
-use bandwurm_sim::{BuildingKind, Command, Direction, Item, PlacementError, TilePos};
+use bandwurm_sim::{BuildingKind, Command, Direction, ItemId, PlacementError, Simulation, TilePos};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+use crate::content_loader::building_name;
 use crate::simulation::{tile_at, tile_corner, ActiveSimulation, CommandQueue};
 use crate::ui::{button, label, set_text, Active, ButtonAction, ButtonPressed, PointerOverUi};
 use crate::world_view::{building_extent, insert_building_art, Art};
@@ -43,7 +44,7 @@ impl Plugin for BuildMenuPlugin {
 pub enum Tool {
     Build(BuildingKind),
     /// Puts an item from the inventory on belts.
-    Item(Item),
+    Item(ItemId),
 }
 
 /// The tool in the player's hand.
@@ -82,22 +83,25 @@ struct HintText;
 #[derive(Component)]
 struct Ghost;
 
-fn name(kind: BuildingKind) -> &'static str {
-    match kind {
-        BuildingKind::Belt => "Förderband",
-        BuildingKind::Drill => "Bohrer",
-        BuildingKind::Furnace => "Ofen",
-        BuildingKind::Assembler => "Montagemaschine",
-        BuildingKind::Chest => "Kiste",
+/// Describes what prevents a building from being placed.
+fn explain(error: PlacementError, kind: BuildingKind, simulation: &Simulation) -> String {
+    match error {
+        PlacementError::Unexplored => "Dieses Gebiet ist noch nicht erkundet.".into(),
+        PlacementError::Occupied => "Hier steht schon ein Gebäude.".into(),
+        PlacementError::NoOre => "Ein Bohrer braucht Erz unter sich.".into(),
+        PlacementError::TooExpensive => {
+            format!("Dir fehlt Material. Nötig: {}", cost_text(simulation, kind))
+        }
     }
 }
 
-fn explain(error: PlacementError) -> &'static str {
-    match error {
-        PlacementError::Unexplored => "Dieses Gebiet ist noch nicht erkundet.",
-        PlacementError::Occupied => "Hier steht schon ein Gebäude.",
-        PlacementError::NoOre => "Ein Bohrer braucht Erz unter sich.",
-    }
+fn cost_text(simulation: &Simulation, kind: BuildingKind) -> String {
+    let content = simulation.content();
+    let costs = content.building_cost(kind).iter();
+    let parts: Vec<_> = costs
+        .map(|cost| format!("{} {}", cost.count, content.item(cost.item).name))
+        .collect();
+    parts.join(", ")
 }
 
 /// The bottom left tile of a building that is centered on the hovered tile.
@@ -134,7 +138,7 @@ fn spawn_menu(mut commands: Commands) {
             ))
             .with_children(|row| {
                 for (index, kind) in BuildingKind::ALL.into_iter().enumerate() {
-                    let text = format!("{} {}", index + 1, name(kind));
+                    let text = format!("{} {}", index + 1, building_name(kind));
                     row.spawn(button(ButtonAction::SelectTool(Tool::Build(kind))))
                         .with_child(label(text, 16.0));
                 }
@@ -263,20 +267,25 @@ fn highlight_selection(mode: Res<BuildMode>, mut buttons: Query<(&ButtonAction, 
     }
 }
 
-/// Explains why the selected building does not fit at the cursor.
+/// Shows the cost of the selected building, or why it does not fit at the cursor.
 fn show_hint(
     mode: Res<BuildMode>,
     hovered: Res<HoveredTile>,
     active: Res<ActiveSimulation>,
     mut hint: Single<&mut Text, With<HintText>>,
 ) {
-    let problem = mode.building().zip(hovered.0).and_then(|(kind, tile)| {
-        active
-            .get()
-            .check_placement(kind, origin_below_cursor(kind, tile))
-            .err()
+    let simulation = active.get();
+    let text = mode.building().map_or_else(String::new, |kind| {
+        let problem = hovered.0.and_then(|tile| {
+            simulation
+                .check_placement(kind, origin_below_cursor(kind, tile))
+                .err()
+        });
+        match problem {
+            Some(error) => explain(error, kind, simulation),
+            None => format!("Kosten: {}", cost_text(simulation, kind)),
+        }
     });
-    let text = problem.map(explain).unwrap_or_default();
     set_text(&mut hint, text);
 }
 
@@ -284,15 +293,18 @@ fn show_hint(
 mod tests {
     use super::*;
     use crate::simulation::SimulationPlugin;
+    use bandwurm_sim::Content;
     use bevy::time::TimeUpdateStrategy;
+    use std::sync::Arc;
     use std::time::Duration;
 
     const TILE: TilePos = TilePos::new(2, 3);
 
     /// An app without a window in which the cursor rests on `TILE`.
     fn app_with_cursor() -> App {
+        let game = Simulation::new(1, Arc::new(Content::standard()));
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, SimulationPlugin { seed: 1 }))
+        app.add_plugins((MinimalPlugins, SimulationPlugin(game)))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 50,
             )))

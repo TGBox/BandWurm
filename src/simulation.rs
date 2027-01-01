@@ -36,13 +36,12 @@ impl CommandQueue {
     }
 }
 
-pub struct SimulationPlugin {
-    pub seed: u64,
-}
+/// Runs the given game.
+pub struct SimulationPlugin(pub Simulation);
 
 impl Plugin for SimulationPlugin {
     fn build(&self, app: &mut App) {
-        let current = Simulation::new(self.seed);
+        let current = self.0.clone();
         app.insert_resource(ActiveSimulation {
             previous_player: player_position(&current),
             current,
@@ -101,14 +100,16 @@ fn advance_simulation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bandwurm_sim::{BuildingKind, Direction};
+    use bandwurm_sim::{BuildingKind, Content, Direction};
     use bevy::time::TimeUpdateStrategy;
+    use std::sync::Arc;
     use std::time::Duration;
 
     /// Runs two seconds of game time at the given frame length while D is held.
     fn run_two_seconds(frame: Duration) -> Simulation {
+        let game = Simulation::new(1, Arc::new(Content::standard()));
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, SimulationPlugin { seed: 1 }))
+        app.add_plugins((MinimalPlugins, SimulationPlugin(game)))
             .insert_resource(TimeUpdateStrategy::ManualDuration(frame))
             .init_resource::<ButtonInput<KeyCode>>();
         app.world_mut()

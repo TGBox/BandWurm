@@ -8,7 +8,7 @@ mod lane;
 
 use std::collections::BTreeMap;
 
-use crate::{Direction, Item, TilePos, UNITS_PER_TILE};
+use crate::{Direction, ItemId, TilePos, UNITS_PER_TILE};
 use lane::LaneItems;
 
 /// Distance that belts move per tick, in units.
@@ -30,7 +30,7 @@ impl Lane {
 /// An item on a belt, described relative to its tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BeltItem {
-    pub item: Item,
+    pub item: ItemId,
     pub tile: TilePos,
     pub lane: Lane,
     /// Direction in which items enter the tile. Differs from `direction` in curves.
@@ -74,7 +74,7 @@ struct Line {
 }
 
 /// Items of a single tile as offset and kind, sorted by offset.
-type TileItems = [Vec<(i32, Item)>; 2];
+type TileItems = [Vec<(i32, ItemId)>; 2];
 
 /// All belts and the items on them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -116,14 +116,14 @@ impl Belts {
     }
 
     /// Removes a belt and returns the items that were on it.
-    pub(crate) fn remove(&mut self, tile: TilePos) -> Vec<Item> {
+    pub(crate) fn remove(&mut self, tile: TilePos) -> Vec<ItemId> {
         self.directions.remove(&tile);
         let items = self.unsorted_items().remove(&tile).unwrap_or_default();
         items.into_iter().flatten().map(|(_, item)| item).collect()
     }
 
     /// Puts an item in the middle of a belt. Returns whether there was room.
-    pub(crate) fn place(&mut self, tile: TilePos, item: Item) -> bool {
+    pub(crate) fn place(&mut self, tile: TilePos, item: ItemId) -> bool {
         self.rebuild_lines();
         let Some(&(line, segment)) = self.locations.get(&tile) else {
             return false;
@@ -299,6 +299,8 @@ mod tests {
     use super::*;
     use Direction::{East, North, South, West};
 
+    const COAL: ItemId = ItemId(2);
+
     fn belts(tiles: &[(i32, i32, Direction)]) -> Belts {
         let mut belts = Belts::default();
         for &(x, y, direction) in tiles {
@@ -315,7 +317,7 @@ mod tests {
     }
 
     /// Places as many items as possible on a tile while the belts run.
-    fn feed(belts: &mut Belts, tile: TilePos, item: Item, ticks: u32) -> usize {
+    fn feed(belts: &mut Belts, tile: TilePos, item: ItemId, ticks: u32) -> usize {
         let mut placed = 0;
         for _ in 0..ticks {
             placed += usize::from(belts.place(tile, item));
@@ -333,7 +335,7 @@ mod tests {
     #[test]
     fn items_move_at_belt_speed_and_stop_at_the_end() {
         let mut belts = belts(&[(0, 0, East), (1, 0, East)]);
-        assert!(belts.place(TilePos::new(0, 0), Item::Coal));
+        assert!(belts.place(TilePos::new(0, 0), COAL));
         advance(&mut belts, 10);
         let item = only_item(&belts);
         assert_eq!(item.tile, TilePos::new(0, 0));
@@ -346,7 +348,7 @@ mod tests {
     #[test]
     fn blocked_items_queue_up_without_gaps() {
         let mut belts = belts(&[(0, 0, East), (1, 0, East), (2, 0, East)]);
-        feed(&mut belts, TilePos::new(0, 0), Item::Coal, 1_000);
+        feed(&mut belts, TilePos::new(0, 0), COAL, 1_000);
         for lane in Lane::BOTH {
             let positions: Vec<_> = belts.lines[0].lanes[lane as usize]
                 .iter()
@@ -364,7 +366,7 @@ mod tests {
     #[test]
     fn a_queue_moves_on_when_the_belt_is_extended() {
         let mut belts = belts(&[(0, 0, East), (1, 0, East)]);
-        let placed = feed(&mut belts, TilePos::new(0, 0), Item::Coal, 500);
+        let placed = feed(&mut belts, TilePos::new(0, 0), COAL, 500);
         belts.set(TilePos::new(2, 0), East);
         belts.set(TilePos::new(3, 0), East);
         advance(&mut belts, 500);
@@ -378,7 +380,7 @@ mod tests {
         for turn in [North, South] {
             let mut belts = belts(&[(0, 0, East), (1, 0, turn), (1, turn_step(turn), turn)]);
             assert_eq!(belts.lines.len(), 1);
-            belts.place(TilePos::new(0, 0), Item::IronOre);
+            belts.place(TilePos::new(0, 0), COAL);
             advance(&mut belts, 1_000);
             let item = only_item(&belts);
             assert_eq!(item.tile, TilePos::new(1, turn_step(turn)));
@@ -399,7 +401,7 @@ mod tests {
                 (2, 0, East),
                 (1, feeder_y, movement),
             ]);
-            let placed = feed(&mut belts, TilePos::new(1, feeder_y), Item::Coal, 1_000);
+            let placed = feed(&mut belts, TilePos::new(1, feeder_y), COAL, 1_000);
             let merged: Vec<_> = belts.items().filter(|item| item.tile.y == 0).collect();
             assert!(!merged.is_empty());
             assert!(merged.iter().all(|item| item.lane == near));
@@ -410,7 +412,7 @@ mod tests {
     #[test]
     fn opposing_belts_block_each_other() {
         let mut belts = belts(&[(0, 0, East), (1, 0, West)]);
-        belts.place(TilePos::new(0, 0), Item::Coal);
+        belts.place(TilePos::new(0, 0), COAL);
         advance(&mut belts, 1_000);
         assert_eq!(only_item(&belts).tile, TilePos::new(0, 0));
     }
@@ -422,7 +424,7 @@ mod tests {
         assert_eq!(belts.lines[0].output, Output::Loop);
         for tick in 0..2_000 {
             let (x, y, _) = circle[tick % circle.len()];
-            belts.place(TilePos::new(x, y), Item::Coal);
+            belts.place(TilePos::new(x, y), COAL);
             belts.advance();
         }
         let count = belts.items().count();
@@ -455,7 +457,7 @@ mod tests {
             (1, 1, West),
             (0, 1, South),
         ]);
-        let placed = feed(&mut belts, TilePos::new(-1, 0), Item::Coal, 3_000);
+        let placed = feed(&mut belts, TilePos::new(-1, 0), COAL, 3_000);
         assert!(placed > 10);
         assert_eq!(belts.items().count(), placed);
     }
@@ -463,7 +465,7 @@ mod tests {
     #[test]
     fn removing_a_belt_returns_its_items() {
         let mut belts = belts(&[(0, 0, East), (1, 0, East)]);
-        let placed = feed(&mut belts, TilePos::new(0, 0), Item::Coal, 500);
+        let placed = feed(&mut belts, TilePos::new(0, 0), COAL, 500);
         let removed = belts.remove(TilePos::new(1, 0));
         assert_eq!(removed.len(), 8);
         belts.advance();

@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.6.0
+
+- 2027-01-02 (145b4b6): feat: define items, recipes and building costs in a data file
+
 ## SemVer v0.5.0
 
-- 2027-01-02 (32d473b): feat: show items on belts and let the player place them
+- 2027-01-02 (f77c9b1): feat: show items on belts and let the player place them
 
 ## SemVer v0.4.0
 

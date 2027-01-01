@@ -1,12 +1,13 @@
 //! Draws the items that travel on belts.
 
-use bandwurm_sim::{BeltItem, Direction, Item, Lane, UNITS_PER_TILE};
+use bandwurm_sim::{BeltItem, Direction, Lane, UNITS_PER_TILE};
 use bevy::prelude::*;
 
 use crate::simulation::{tile_corner, ActiveSimulation, TILE_SIZE};
+use crate::world_view::Art;
 
 const ITEM_LAYER: f32 = 1.0;
-const ITEM_SIZE: f32 = TILE_SIZE * 0.25;
+const ITEM_SIZE: f32 = TILE_SIZE * 0.34;
 /// Distance of a lane from the center of the belt.
 const LANE_DISTANCE: f32 = TILE_SIZE * 0.2;
 
@@ -22,27 +23,12 @@ impl Plugin for ItemViewPlugin {
 #[derive(Component)]
 struct ItemSprite;
 
-pub fn item_name(item: Item) -> &'static str {
-    match item {
-        Item::IronOre => "Eisenerz",
-        Item::CopperOre => "Kupfererz",
-        Item::Coal => "Kohle",
-    }
-}
-
-pub fn item_color(item: Item) -> Color {
-    match item {
-        Item::IronOre => Color::srgb_u8(140, 170, 200),
-        Item::CopperOre => Color::srgb_u8(220, 130, 80),
-        Item::Coal => Color::srgb_u8(40, 40, 46),
-    }
-}
-
 type CameraOnly = (With<Camera2d>, Without<ItemSprite>);
 
 fn draw_belt_items(
     mut commands: Commands,
     active: Res<ActiveSimulation>,
+    art: Res<Art>,
     camera: Single<(&Projection, &Transform), CameraOnly>,
     mut sprites: Query<(&mut Transform, &mut Sprite, &mut Visibility), With<ItemSprite>>,
 ) {
@@ -55,8 +41,8 @@ fn draw_belt_items(
         Rect::from_corners(view.area.min + center, view.area.max + center).inflate(TILE_SIZE);
 
     // Checking the tile first skips the curve calculation for most items.
-    let mut visible_items = active
-        .get()
+    let simulation = active.get();
+    let mut visible_items = simulation
         .belts()
         .items()
         .filter(|belt_item| visible_area.contains(tile_corner(belt_item.tile)))
@@ -65,7 +51,7 @@ fn draw_belt_items(
         match visible_items.next() {
             Some((position, item)) => {
                 transform.translation = position.extend(ITEM_LAYER);
-                sprite.color = item_color(item);
+                (sprite.image, sprite.color) = art.item_icon(simulation, item);
                 visibility.set_if_neq(Visibility::Inherited);
             }
             None => {
@@ -75,9 +61,15 @@ fn draw_belt_items(
     }
     let missing: Vec<_> = visible_items
         .map(|(position, item)| {
+            let (image, color) = art.item_icon(simulation, item);
             (
                 ItemSprite,
-                Sprite::from_color(item_color(item), Vec2::splat(ITEM_SIZE)),
+                Sprite {
+                    image,
+                    color,
+                    custom_size: Some(Vec2::splat(ITEM_SIZE)),
+                    ..default()
+                },
                 Transform::from_translation(position.extend(ITEM_LAYER)),
             )
         })
@@ -120,11 +112,12 @@ fn position_on_belt(belt_item: &BeltItem) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bandwurm_sim::TilePos;
+    use bandwurm_sim::{Content, TilePos};
 
     fn position(tile: TilePos, entry: Direction, direction: Direction, offset: i32) -> Vec2 {
+        let item = Content::standard().item_by_key("coal").expect("known item");
         position_on_belt(&BeltItem {
-            item: Item::Coal,
+            item,
             tile,
             lane: Lane::Left,
             entry,

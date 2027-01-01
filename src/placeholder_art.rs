@@ -1,5 +1,6 @@
 //! Simple textures drawn in code until real sprites exist.
 
+use bandwurm_sim::ItemShape;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
@@ -62,6 +63,44 @@ pub fn arrow() -> Image {
             WHITE
         } else {
             TRANSPARENT
+        }
+    })])
+}
+
+/// The icon of an item in shades of white, meant to be tinted.
+pub fn item_icon(shape: ItemShape) -> Image {
+    image(&[texture(|x, y| {
+        // Distances from the center in half texels.
+        let dx = (2 * x as i32 - 15).abs();
+        let dy = (2 * y as i32 - 15).abs();
+        let distance_squared = dx * dx + dy * dy;
+        let (inside, bright) = match shape {
+            ItemShape::Lump => (
+                distance_squared < 190,
+                !noise(7, x / 2, y / 2).is_multiple_of(3),
+            ),
+            ItemShape::Plate => (dx < 14 && dy < 11, dx < 11 && dy < 8),
+            ItemShape::Gear => {
+                let tooth = (dx < 4 || dy < 4) && distance_squared < 230;
+                let ring = (20..130).contains(&distance_squared);
+                (
+                    tooth && distance_squared > 20 || ring,
+                    distance_squared > 60,
+                )
+            }
+            ItemShape::Cable => (
+                (x + 2 * y) % 6 < 4 && dx < 13 && dy < 13,
+                (x + 2 * y) % 6 < 2,
+            ),
+            ItemShape::Chip => (
+                dx < 10 && dy < 10 || (dx < 15 && y % 3 == 1),
+                dx < 6 && dy < 6,
+            ),
+        };
+        match (inside, bright) {
+            (false, _) => TRANSPARENT,
+            (true, true) => WHITE,
+            (true, false) => [165, 165, 165, 255],
         }
     })])
 }

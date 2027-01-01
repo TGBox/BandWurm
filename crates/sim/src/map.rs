@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use serde::Deserialize;
+
 use crate::{ChunkPos, TilePos};
 
 /// Ore fields are scattered over square regions of this many tiles.
@@ -15,7 +17,7 @@ const START_FIELDS: [TilePos; 3] = [
 const START_FIELD_RADIUS: i32 = 6;
 
 /// A raw material that lies in the ground.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 pub enum Ore {
     Iron,
     Copper,

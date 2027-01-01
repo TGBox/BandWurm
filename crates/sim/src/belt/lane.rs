@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use super::{BELT_SPEED, ITEM_SPACING};
-use crate::Item;
+use crate::ItemId;
 
 /// The items on one lane of a line, ordered from the exit to the start.
 ///
@@ -9,7 +9,7 @@ use crate::Item;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub(super) struct LaneItems {
     /// Every item with its distance to the item ahead, or to the exit for the first one.
-    items: VecDeque<(i32, Item)>,
+    items: VecDeque<(i32, ItemId)>,
     /// Number of items at the front that are known to be unable to move.
     stuck: usize,
     /// Position of the last item, which is the sum of all gaps.
@@ -18,7 +18,7 @@ pub(super) struct LaneItems {
 
 impl LaneItems {
     /// All items with their positions.
-    pub(super) fn iter(&self) -> impl Iterator<Item = (i32, Item)> + '_ {
+    pub(super) fn iter(&self) -> impl Iterator<Item = (i32, ItemId)> + '_ {
         self.items.iter().scan(0, |position, &(gap, item)| {
             *position += gap;
             Some((*position, item))
@@ -58,7 +58,7 @@ impl LaneItems {
     }
 
     /// The first item if it has reached the exit.
-    pub(super) fn item_at_end(&self) -> Option<Item> {
+    pub(super) fn item_at_end(&self) -> Option<ItemId> {
         self.items
             .front()
             .filter(|(gap, _)| *gap == 0)
@@ -77,19 +77,19 @@ impl LaneItems {
     }
 
     /// Puts an item back at the exit that was just removed from there.
-    pub(super) fn push_front_at_end(&mut self, item: Item) {
+    pub(super) fn push_front_at_end(&mut self, item: ItemId) {
         self.items.push_front((0, item));
         self.stuck = 0;
     }
 
     /// Adds an item behind all others.
-    pub(super) fn push_back(&mut self, position: i32, item: Item) {
+    pub(super) fn push_back(&mut self, position: i32, item: ItemId) {
         self.items.push_back((position - self.last_position, item));
         self.last_position = position;
     }
 
     /// Adds an item at a position. Returns false if it would touch another item.
-    pub(super) fn insert(&mut self, position: i32, item: Item) -> bool {
+    pub(super) fn insert(&mut self, position: i32, item: ItemId) -> bool {
         let (index, ahead) = self.find_gap(position);
         if ahead.is_some_and(|ahead| position - ahead < ITEM_SPACING) {
             return false;
@@ -145,7 +145,7 @@ mod tests {
     fn lane(positions: &[i32]) -> LaneItems {
         let mut lane = LaneItems::default();
         for &position in positions {
-            lane.push_back(position, Item::Coal);
+            lane.push_back(position, ItemId(0));
         }
         lane
     }
@@ -153,11 +153,11 @@ mod tests {
     #[test]
     fn insert_keeps_order_and_spacing() {
         let mut lane = lane(&[0, 200, 400]);
-        assert!(lane.insert(100, Item::Coal));
-        assert!(lane.insert(500, Item::Coal));
-        assert!(!lane.insert(150, Item::Coal));
-        assert!(!lane.insert(350, Item::Coal));
-        assert!(!lane.insert(200, Item::Coal));
+        assert!(lane.insert(100, ItemId(0)));
+        assert!(lane.insert(500, ItemId(0)));
+        assert!(!lane.insert(150, ItemId(0)));
+        assert!(!lane.insert(350, ItemId(0)));
+        assert!(!lane.insert(200, ItemId(0)));
         assert_eq!(positions(&lane), [0, 100, 200, 400, 500]);
         assert_eq!(lane.last_position, 500);
     }

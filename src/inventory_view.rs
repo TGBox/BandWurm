@@ -1,13 +1,13 @@
 //! Lists the items that the player carries. A click takes an item in hand.
 
-use bandwurm_sim::Item;
+use bandwurm_sim::ItemId;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
 use crate::build_menu::Tool;
-use crate::item_view::{item_color, item_name};
 use crate::simulation::ActiveSimulation;
-use crate::ui::{button, label, set_text, ButtonAction, PANEL_COLOR};
+use crate::ui::{button, icon, label, set_text, ButtonAction, PANEL_COLOR};
+use crate::world_view::Art;
 
 pub struct InventoryViewPlugin;
 
@@ -18,10 +18,15 @@ impl Plugin for InventoryViewPlugin {
     }
 }
 
+/// A row of the list, hidden while the player has none of the item.
 #[derive(Component)]
-struct CountText(Item);
+struct ItemRow(ItemId);
 
-fn spawn_inventory(mut commands: Commands) {
+#[derive(Component)]
+struct CountText(ItemId);
+
+fn spawn_inventory(mut commands: Commands, active: Res<ActiveSimulation>, art: Res<Art>) {
+    let simulation = active.get();
     commands
         .spawn((
             Hovered::default(),
@@ -38,30 +43,38 @@ fn spawn_inventory(mut commands: Commands) {
         ))
         .with_children(|panel| {
             panel.spawn(label("Inventar", 16.0));
-            for item in Item::ALL {
+            for (item, definition) in simulation.content().items() {
                 panel
-                    .spawn(button(ButtonAction::SelectTool(Tool::Item(item))))
+                    .spawn((
+                        ItemRow(item),
+                        button(ButtonAction::SelectTool(Tool::Item(item))),
+                    ))
                     .with_children(|row| {
-                        row.spawn((
-                            Node {
-                                width: Val::Px(14.0),
-                                height: Val::Px(14.0),
-                                ..default()
-                            },
-                            BackgroundColor(item_color(item)),
-                        ));
-                        row.spawn(label(item_name(item), 14.0));
+                        row.spawn(icon(art.item_icon(simulation, item), 18.0));
+                        row.spawn(label(&definition.name, 14.0));
                         row.spawn((CountText(item), label("", 14.0)));
                     });
             }
         });
 }
 
-fn update_counts(active: Res<ActiveSimulation>, mut counts: Query<(&CountText, &mut Text)>) {
+fn update_counts(
+    active: Res<ActiveSimulation>,
+    mut rows: Query<(&ItemRow, &mut Node)>,
+    mut counts: Query<(&CountText, &mut Text)>,
+) {
+    let inventory = active.get().inventory();
+    for (row, mut node) in &mut rows {
+        let display = if inventory.count(row.0) > 0 {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
     for (count, mut text) in &mut counts {
-        set_text(
-            &mut text,
-            active.get().inventory().count(count.0).to_string(),
-        );
+        set_text(&mut text, inventory.count(count.0).to_string());
     }
 }
