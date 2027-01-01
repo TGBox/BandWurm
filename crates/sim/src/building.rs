@@ -81,6 +81,10 @@ impl Buildings {
         self.by_id.iter().map(|(&id, building)| (id, building))
     }
 
+    pub fn get(&self, id: BuildingId) -> Option<&Building> {
+        self.by_id.get(&id)
+    }
+
     /// The building that covers a tile.
     pub fn at(&self, tile: TilePos) -> Option<&Building> {
         self.by_id.get(self.by_tile.get(&tile)?)

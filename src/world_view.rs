@@ -1,11 +1,11 @@
 //! Draws the ground, the buildings and the player, and moves the camera.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 
 use bandwurm_sim::{
-    BuildingKind, ChunkPos, Direction, Ore, Simulation, CHUNK_SIZE, EXPLORED_RADIUS,
-    PLAYER_HALF_SIZE,
+    Building, BuildingId, BuildingKind, ChunkPos, Direction, Ore, Simulation, CHUNK_SIZE,
+    EXPLORED_RADIUS, PLAYER_HALF_SIZE,
 };
 use bevy::camera::ScalingMode;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
@@ -49,9 +49,6 @@ pub struct Art {
 
 #[derive(Component)]
 struct GroundChunk(ChunkPos);
-
-#[derive(Component)]
-struct BuildingSprite;
 
 #[derive(Component)]
 struct PlayerSprite;
@@ -157,12 +154,12 @@ fn ground_tiles(simulation: &Simulation, chunk: ChunkPos) -> TilemapChunkTileDat
     TilemapChunkTileData(tiles.collect())
 }
 
-/// Redraws all buildings after one was added, rotated or removed.
+/// Updates the sprites of buildings that were added, rotated or removed.
 fn draw_buildings(
     mut commands: Commands,
     active: Res<ActiveSimulation>,
     art: Res<Art>,
-    sprites: Query<Entity, With<BuildingSprite>>,
+    mut sprites: Local<HashMap<BuildingId, (Entity, Building)>>,
     mut drawn_revision: Local<u64>,
 ) {
     let buildings = active.get().buildings();
@@ -171,15 +168,19 @@ fn draw_buildings(
     }
     *drawn_revision = buildings.revision();
 
-    for entity in &sprites {
-        commands.entity(entity).despawn();
-    }
-    for (_, building) in buildings.iter() {
+    sprites.retain(|id, (entity, drawn)| {
+        let is_current = buildings.get(*id) == Some(drawn);
+        if !is_current {
+            commands.entity(*entity).despawn();
+        }
+        is_current
+    });
+    for (id, building) in buildings.iter() {
+        if sprites.contains_key(&id) {
+            continue;
+        }
         let position = tile_corner(building.origin) + building_extent(building.kind) / 2.0;
-        let mut entity = commands.spawn((
-            BuildingSprite,
-            Transform::from_translation(position.extend(0.0)),
-        ));
+        let mut entity = commands.spawn(Transform::from_translation(position.extend(0.0)));
         insert_building_art(
             &mut entity,
             &art,
@@ -187,6 +188,7 @@ fn draw_buildings(
             building.direction,
             building_color(building.kind),
         );
+        sprites.insert(id, (entity.id(), building.clone()));
     }
 }
 

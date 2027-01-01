@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.5.0
+
+- 2027-01-02 (32d473b): feat: show items on belts and let the player place them
+
 ## SemVer v0.4.0
 
-- 2027-01-02 (3af5e06): feat: simulate transport belts with lanes, curves and side merging
+- 2027-01-02 (30a53fc): feat: simulate transport belts with lanes, curves and side merging
 
 ## SemVer v0.3.0
 

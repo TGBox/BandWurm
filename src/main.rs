@@ -1,6 +1,9 @@
 mod build_menu;
+mod inventory_view;
+mod item_view;
 mod placeholder_art;
 mod simulation;
+mod ui;
 mod world_view;
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,7 +12,10 @@ use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResolution};
 use build_menu::{BuildMenuPlugin, BuildMode};
+use inventory_view::InventoryViewPlugin;
+use item_view::ItemViewPlugin;
 use simulation::{ActiveSimulation, SimulationPlugin};
+use ui::UiPlugin;
 use world_view::WorldViewPlugin;
 
 const WINDOW_TITLE: &str = "BandWurm";
@@ -17,7 +23,7 @@ const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
 const CONTROLS_HINT: &str =
     "WASD / Pfeiltasten: Bewegen | Mausrad: Zoom | F11: Vollbild | ESC: Beenden
-1-5: Gebäude wählen | Linksklick: Bauen | R: Drehen | Rechtsklick: Abreißen";
+1-5: Gebäude wählen | Linksklick: Bauen oder Gegenstand ablegen | R: Drehen | Rechtsklick: Abreißen";
 
 fn main() {
     App::new()
@@ -38,7 +44,10 @@ fn main() {
                 seed: choose_seed(),
             },
             WorldViewPlugin,
+            ItemViewPlugin,
+            UiPlugin,
             BuildMenuPlugin,
+            InventoryViewPlugin,
         ))
         .add_systems(Startup, spawn_help)
         .add_systems(Update, handle_window_controls)

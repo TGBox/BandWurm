@@ -1,6 +1,6 @@
 [package]
 name = "BandWurm"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "A factorio inspired factory building game."
 authors = ["Daniel Rösch <daniel.roesch91@gmail.com>"]

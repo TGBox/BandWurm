@@ -1,10 +1,11 @@
-//! Lets the player choose, place, rotate and remove buildings.
+//! Lets the player choose a tool and use it in the world.
 
-use bandwurm_sim::{BuildingKind, Command, Direction, PlacementError, TilePos};
+use bandwurm_sim::{BuildingKind, Command, Direction, Item, PlacementError, TilePos};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::simulation::{tile_at, tile_corner, ActiveSimulation, CommandQueue};
+use crate::ui::{button, label, set_text, Active, ButtonAction, ButtonPressed, PointerOverUi};
 use crate::world_view::{building_extent, insert_building_art, Art};
 
 const GHOST_LAYER: f32 = 20.0;
@@ -27,9 +28,9 @@ impl Plugin for BuildMenuPlugin {
                 Update,
                 (
                     find_hovered_tile,
-                    select_building,
+                    select_tool,
                     rotate,
-                    place_and_remove,
+                    use_tool,
                     (draw_ghost, highlight_selection, show_hint),
                 )
                     .chain(),
@@ -37,15 +38,35 @@ impl Plugin for BuildMenuPlugin {
     }
 }
 
-/// What the player is about to build.
+/// What a click in the world does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Build(BuildingKind),
+    /// Puts an item from the inventory on belts.
+    Item(Item),
+}
+
+/// The tool in the player's hand.
 #[derive(Resource, Default)]
 pub struct BuildMode {
-    selected: Option<BuildingKind>,
+    selected: Option<Tool>,
     direction: Direction,
 }
 
 impl BuildMode {
-    /// Puts the selected building away. Returns whether there was one.
+    /// Selects a tool, or puts it away if it is already selected.
+    fn toggle(&mut self, tool: Tool) {
+        self.selected = (self.selected != Some(tool)).then_some(tool);
+    }
+
+    fn building(&self) -> Option<BuildingKind> {
+        match self.selected {
+            Some(Tool::Build(kind)) => Some(kind),
+            _ => None,
+        }
+    }
+
+    /// Puts the selected tool away. Returns whether there was one.
     pub fn cancel(&mut self) -> bool {
         self.selected.take().is_some()
     }
@@ -54,9 +75,6 @@ impl BuildMode {
 /// The tile below the mouse cursor.
 #[derive(Resource, Default)]
 struct HoveredTile(Option<TilePos>);
-
-#[derive(Component)]
-struct MenuEntry(BuildingKind);
 
 #[derive(Component)]
 struct HintText;
@@ -89,43 +107,36 @@ fn origin_below_cursor(kind: BuildingKind, hovered: TilePos) -> TilePos {
 }
 
 fn spawn_menu(mut commands: Commands) {
-    let font = TextFont {
-        font_size: FontSize::Px(16.0),
-        ..default()
-    };
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            bottom: Val::Px(16.0),
-            width: Val::Percent(100.0),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: Val::Px(8.0),
-            ..default()
-        })
-        .with_children(|menu| {
-            menu.spawn((HintText, Text::default(), font.clone()));
-            menu.spawn(Node {
-                flex_wrap: FlexWrap::Wrap,
-                justify_content: JustifyContent::Center,
-                column_gap: Val::Px(8.0),
+        .spawn((
+            Pickable::IGNORE,
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(16.0),
+                width: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
                 row_gap: Val::Px(8.0),
                 ..default()
-            })
+            },
+        ))
+        .with_children(|menu| {
+            menu.spawn((HintText, Pickable::IGNORE, label("", 16.0)));
+            menu.spawn((
+                Pickable::IGNORE,
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    justify_content: JustifyContent::Center,
+                    column_gap: Val::Px(8.0),
+                    row_gap: Val::Px(8.0),
+                    ..default()
+                },
+            ))
             .with_children(|row| {
                 for (index, kind) in BuildingKind::ALL.into_iter().enumerate() {
-                    row.spawn((
-                        MenuEntry(kind),
-                        Node {
-                            padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
-                            ..default()
-                        },
-                        BackgroundColor::default(),
-                        children![(
-                            Text::new(format!("{} {}", index + 1, name(kind))),
-                            font.clone()
-                        )],
-                    ));
+                    let text = format!("{} {}", index + 1, name(kind));
+                    row.spawn(button(ButtonAction::SelectTool(Tool::Build(kind))))
+                        .with_child(label(text, 16.0));
                 }
             });
         });
@@ -143,15 +154,19 @@ fn find_hovered_tile(
         .map(tile_at);
 }
 
-fn select_building(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<BuildMode>) {
+fn select_tool(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut buttons: MessageReader<ButtonPressed>,
+    mut mode: ResMut<BuildMode>,
+) {
     for (key, kind) in SELECTION_KEYS.into_iter().zip(BuildingKind::ALL) {
         if keys.just_pressed(key) {
-            mode.selected = if mode.selected == Some(kind) {
-                None
-            } else {
-                Some(kind)
-            };
+            mode.toggle(Tool::Build(kind));
         }
+    }
+    for ButtonPressed(action) in buttons.read() {
+        let ButtonAction::SelectTool(tool) = *action;
+        mode.toggle(tool);
     }
 }
 
@@ -165,21 +180,22 @@ fn rotate(
     if !keys.just_pressed(KeyCode::KeyR) {
         return;
     }
-    if mode.selected.is_some() {
+    if mode.building().is_some() {
         mode.direction = mode.direction.clockwise();
     } else if let Some(tile) = hovered.0 {
         queue.push(Command::Rotate { tile });
     }
 }
 
-fn place_and_remove(
+fn use_tool(
     buttons: Res<ButtonInput<MouseButton>>,
+    over_ui: Res<PointerOverUi>,
     hovered: Res<HoveredTile>,
     mode: Res<BuildMode>,
     active: Res<ActiveSimulation>,
     mut queue: ResMut<CommandQueue>,
 ) {
-    let Some(tile) = hovered.0 else {
+    let Some(tile) = hovered.0.filter(|_| !over_ui.0) else {
         return;
     };
     let simulation = active.get();
@@ -187,15 +203,24 @@ fn place_and_remove(
         if simulation.buildings().at(tile).is_some() {
             queue.push(Command::Remove { tile });
         }
-    } else if let (true, Some(kind)) = (buttons.pressed(MouseButton::Left), mode.selected) {
-        let origin = origin_below_cursor(kind, tile);
-        if simulation.check_placement(kind, origin).is_ok() {
-            queue.push(Command::Build {
-                kind,
-                origin,
-                direction: mode.direction,
-            });
+        return;
+    }
+    if !buttons.pressed(MouseButton::Left) {
+        return;
+    }
+    match mode.selected {
+        Some(Tool::Build(kind)) => {
+            let origin = origin_below_cursor(kind, tile);
+            if simulation.check_placement(kind, origin).is_ok() {
+                queue.push(Command::Build {
+                    kind,
+                    origin,
+                    direction: mode.direction,
+                });
+            }
         }
+        Some(Tool::Item(item)) => queue.push(Command::PlaceItem { tile, item }),
+        None => {}
     }
 }
 
@@ -211,7 +236,7 @@ fn draw_ghost(
     for ghost in &ghosts {
         commands.entity(ghost).despawn();
     }
-    let (Some(kind), Some(tile)) = (mode.selected, hovered.0) else {
+    let (Some(kind), Some(tile)) = (mode.building(), hovered.0) else {
         return;
     };
     let origin = origin_below_cursor(kind, tile);
@@ -228,19 +253,13 @@ fn draw_ghost(
     insert_building_art(&mut ghost, &art, kind, mode.direction, color);
 }
 
-fn highlight_selection(
-    mode: Res<BuildMode>,
-    mut entries: Query<(&MenuEntry, &mut BackgroundColor)>,
-) {
+fn highlight_selection(mode: Res<BuildMode>, mut buttons: Query<(&ButtonAction, &mut Active)>) {
     if !mode.is_changed() {
         return;
     }
-    for (entry, mut background) in &mut entries {
-        background.0 = if mode.selected == Some(entry.0) {
-            Color::srgb_u8(61, 89, 161)
-        } else {
-            Color::srgba_u8(36, 40, 59, 230)
-        };
+    for (action, mut active) in &mut buttons {
+        let ButtonAction::SelectTool(tool) = *action;
+        active.0 = mode.selected == Some(tool);
     }
 }
 
@@ -251,16 +270,14 @@ fn show_hint(
     active: Res<ActiveSimulation>,
     mut hint: Single<&mut Text, With<HintText>>,
 ) {
-    let problem = mode.selected.zip(hovered.0).and_then(|(kind, tile)| {
+    let problem = mode.building().zip(hovered.0).and_then(|(kind, tile)| {
         active
             .get()
             .check_placement(kind, origin_below_cursor(kind, tile))
             .err()
     });
     let text = problem.map(explain).unwrap_or_default();
-    if hint.0 != text {
-        hint.0 = text.to_owned();
-    }
+    set_text(&mut hint, text);
 }
 
 #[cfg(test)]
@@ -281,12 +298,13 @@ mod tests {
             )))
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<PointerOverUi>()
             .insert_resource(HoveredTile(Some(TILE)))
             .insert_resource(BuildMode {
-                selected: Some(BuildingKind::Belt),
+                selected: Some(Tool::Build(BuildingKind::Belt)),
                 direction: Direction::East,
             })
-            .add_systems(Update, (rotate, place_and_remove).chain());
+            .add_systems(Update, (rotate, use_tool).chain());
         app
     }
 
