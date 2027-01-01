@@ -1,25 +1,26 @@
 mod build_menu;
 mod building_panel;
 mod content_loader;
+mod game_menu;
 mod inventory_view;
 mod item_view;
 mod placeholder_art;
+mod save_files;
 mod simulation;
 mod ui;
 mod world_view;
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use bandwurm_sim::{Content, Simulation};
-use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResolution};
-use build_menu::{BuildMenuPlugin, BuildMode};
+use build_menu::BuildMenuPlugin;
 use building_panel::BuildingPanelPlugin;
+use game_menu::GameMenuPlugin;
 use inventory_view::InventoryViewPlugin;
 use item_view::ItemViewPlugin;
-use simulation::{ActiveSimulation, SimulationPlugin};
+use simulation::{new_seed, ActiveSimulation, SimulationPlugin};
 use ui::UiPlugin;
 use world_view::WorldViewPlugin;
 
@@ -27,7 +28,7 @@ const WINDOW_TITLE: &str = "BandWurm";
 const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
 const CONTROLS_HINT: &str =
-    "WASD / Pfeiltasten: Bewegen | Mausrad: Zoom | F11: Vollbild | ESC: Beenden
+    "WASD / Pfeiltasten: Bewegen | Mausrad: Zoom | F11: Vollbild | ESC: Menü
 1-6: Gebäude wählen | Linksklick: Bauen, ablegen, öffnen | R: Drehen
 Rechtsklick: Abreißen, Erz abbauen | F: Fertiges nehmen";
 
@@ -45,8 +46,7 @@ fn main() {
             ..default()
         }))
         .add_plugins(replace_default_font)
-        .init_resource::<BuildMode>()
-        .add_systems(Update, handle_window_controls);
+        .add_systems(Update, toggle_fullscreen);
     match content_loader::load_content() {
         Ok(content) => add_game(&mut app, content),
         Err(message) => show_error(&mut app, message),
@@ -63,14 +63,24 @@ fn add_game(app: &mut App, content: Content) {
         BuildMenuPlugin,
         BuildingPanelPlugin,
         InventoryViewPlugin,
+        GameMenuPlugin,
     ))
-    .add_systems(Startup, spawn_help);
+    .add_systems(Startup, spawn_help)
+    .add_systems(Update, show_seed);
 }
 
 /// Shows only a message, because the game cannot start.
 fn show_error(app: &mut App, message: String) {
     error!("{message}");
-    app.add_systems(Startup, move |mut commands: Commands| {
+    app.add_systems(
+        Update,
+        |keys: Res<ButtonInput<KeyCode>>, mut exit: MessageWriter<AppExit>| {
+            if keys.just_pressed(KeyCode::Escape) {
+                exit.write(AppExit::Success);
+            }
+        },
+    )
+    .add_systems(Startup, move |mut commands: Commands| {
         commands.spawn(Camera2d);
         commands.spawn((
             Node {
@@ -100,15 +110,19 @@ fn choose_seed() -> u64 {
     std::env::args()
         .nth(1)
         .and_then(|argument| argument.parse().ok())
-        .unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |elapsed| elapsed.as_secs())
-        })
+        .unwrap_or_else(new_seed)
 }
 
-fn spawn_help(mut commands: Commands, active: Res<ActiveSimulation>) {
+/// Shows the seed of the current map.
+#[derive(Component)]
+struct SeedText;
+
+fn show_seed(active: Res<ActiveSimulation>, mut text: Single<&mut Text, With<SeedText>>) {
     let seed = active.get().map().seed();
+    ui::set_text(&mut text, format!("Karte: {seed}"));
+}
+
+fn spawn_help(mut commands: Commands) {
     commands.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -128,35 +142,27 @@ fn spawn_help(mut commands: Commands, active: Res<ActiveSimulation>) {
                 TextColor(Color::WHITE),
             ),
             (
-                Text::new(format!("{CONTROLS_HINT}\nKarte: {seed}")),
+                Text::new(CONTROLS_HINT),
                 TextFont {
                     font_size: FontSize::Px(16.0),
                     ..default()
                 },
                 TextColor(Color::srgb_u8(192, 202, 245)),
             ),
+            (SeedText, ui::label("", 14.0)),
         ],
     ));
 }
 
-fn handle_window_controls(
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    mut window_query: Query<&mut Window, With<PrimaryWindow>>,
-    mut build_mode: ResMut<BuildMode>,
-    mut exit_writer: MessageWriter<AppExit>,
+fn toggle_fullscreen(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
 ) {
-    // ESC first puts the selected building away and quits only without one.
-    if keyboard_input.just_pressed(KeyCode::Escape) && !build_mode.cancel() {
-        exit_writer.write(AppExit::Success);
-    }
-
-    if keyboard_input.just_pressed(KeyCode::F11) {
-        if let Ok(mut window) = window_query.single_mut() {
-            window.mode = if window.mode == WindowMode::Windowed {
-                WindowMode::BorderlessFullscreen(MonitorSelection::Current)
-            } else {
-                WindowMode::Windowed
-            };
-        }
+    if keys.just_pressed(KeyCode::F11) {
+        window.mode = if window.mode == WindowMode::Windowed {
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        } else {
+            WindowMode::Windowed
+        };
     }
 }

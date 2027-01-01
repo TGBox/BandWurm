@@ -132,19 +132,21 @@ fn draw_ground(
     active: Res<ActiveSimulation>,
     art: Res<Art>,
     chunks: Query<(Entity, &GroundChunk)>,
-    mut drawn_around: Local<Option<ChunkPos>>,
+    mut drawn: Local<Option<(u32, ChunkPos)>>,
 ) {
     let simulation = active.get();
     let center = simulation.player().tile().chunk();
-    if *drawn_around == Some(center) {
+    let current = Some((active.generation(), center));
+    if *drawn == current {
         return;
     }
-    *drawn_around = Some(center);
+    let is_new_game = drawn.is_some_and(|(generation, _)| generation != active.generation());
+    *drawn = current;
 
     let wanted: HashSet<ChunkPos> = center.neighborhood(EXPLORED_RADIUS).collect();
     let mut present = HashSet::new();
     for (entity, chunk) in &chunks {
-        if wanted.contains(&chunk.position) {
+        if wanted.contains(&chunk.position) && !is_new_game {
             present.insert(chunk.position);
         } else {
             commands.entity(entity).despawn();
@@ -204,13 +206,14 @@ fn draw_buildings(
     active: Res<ActiveSimulation>,
     art: Res<Art>,
     mut sprites: Local<HashMap<BuildingId, (Entity, Building)>>,
-    mut drawn_revision: Local<u64>,
+    mut drawn: Local<(u32, u64)>,
 ) {
     let buildings = active.get().buildings();
-    if *drawn_revision == buildings.revision() {
+    let current = (active.generation(), buildings.revision());
+    if *drawn == current {
         return;
     }
-    *drawn_revision = buildings.revision();
+    *drawn = current;
 
     sprites.retain(|id, (entity, drawn)| {
         let is_current = buildings.get(*id) == Some(drawn);

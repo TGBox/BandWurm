@@ -2,6 +2,7 @@
 
 use bandwurm_sim::{Command, Simulation, TilePos, TICKS_PER_SECOND, UNITS_PER_TILE};
 use bevy::prelude::*;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Edge length of a tile in world pixels.
 pub const TILE_SIZE: f32 = 32.0;
@@ -12,9 +13,23 @@ pub struct ActiveSimulation {
     current: Simulation,
     /// Player position before the latest tick, used to smooth rendering.
     previous_player: Vec2,
+    /// Increases whenever another game is loaded or started.
+    generation: u32,
 }
 
 impl ActiveSimulation {
+    /// Switches to another game.
+    pub fn replace(&mut self, simulation: Simulation) {
+        self.previous_player = player_position(&simulation);
+        self.current = simulation;
+        self.generation += 1;
+    }
+
+    /// Changes whenever everything has to be drawn again.
+    pub fn generation(&self) -> u32 {
+        self.generation
+    }
+
     pub fn get(&self) -> &Simulation {
         &self.current
     }
@@ -24,6 +39,17 @@ impl ActiveSimulation {
         self.previous_player
             .lerp(player_position(&self.current), overstep)
     }
+}
+
+/// Whether the game stands still.
+#[derive(Resource, Default)]
+pub struct Paused(pub bool);
+
+/// A seed that differs for every new game.
+pub fn new_seed() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// Commands that wait for the next tick.
@@ -45,10 +71,15 @@ impl Plugin for SimulationPlugin {
         app.insert_resource(ActiveSimulation {
             previous_player: player_position(&current),
             current,
+            generation: 0,
         })
+        .init_resource::<Paused>()
         .init_resource::<CommandQueue>()
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
-        .add_systems(FixedUpdate, advance_simulation);
+        .add_systems(
+            FixedUpdate,
+            advance_simulation.run_if(|paused: Res<Paused>| !paused.0),
+        );
     }
 }
 

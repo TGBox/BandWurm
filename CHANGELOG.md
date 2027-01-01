@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.9.0
+
+- 2027-01-02 (c66ac9f): feat: add game menu with save files and autosave
+
 ## SemVer v0.8.0
 
-- 2027-01-02 (ecd7975): feat: save and restore the complete simulation state
+- 2027-01-02 (b104f82): feat: save and restore the complete simulation state
 
 ## SemVer v0.7.0
 

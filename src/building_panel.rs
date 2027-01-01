@@ -74,20 +74,23 @@ fn rebuild_panel(
     art: Res<Art>,
     mut open: ResMut<OpenBuilding>,
     panels: Query<Entity, With<Panel>>,
-    mut shown: Local<Option<BuildingId>>,
+    mut shown: Local<(u32, Option<BuildingId>)>,
 ) {
     let simulation = active.get();
+    if shown.0 != active.generation() {
+        open.0 = None;
+    }
     let building = open
         .0
         .and_then(|tile| simulation.buildings().with_id_at(tile));
     if building.is_none() && open.0.is_some() {
         open.0 = None;
     }
-    let id = building.map(|(id, _)| id);
-    if *shown == id {
+    let current = (active.generation(), building.map(|(id, _)| id));
+    if *shown == current {
         return;
     }
-    *shown = id;
+    *shown = current;
     for panel in &panels {
         commands.entity(panel).despawn();
     }

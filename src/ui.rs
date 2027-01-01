@@ -5,6 +5,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
 use crate::build_menu::Tool;
+use crate::game_menu::MenuAction;
 
 pub const PANEL_COLOR: Color = Color::srgba(0.14, 0.16, 0.23, 0.9);
 pub const ACTIVE_COLOR: Color = Color::srgb(0.24, 0.35, 0.63);
@@ -34,6 +35,7 @@ pub enum ButtonAction {
     SetRecipe(RecipeId),
     CollectFromOpenBuilding,
     CloseBuilding,
+    Menu(MenuAction),
 }
 
 /// Sent once whenever the player presses a button.
