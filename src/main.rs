@@ -1,4 +1,5 @@
 mod build_menu;
+mod building_panel;
 mod content_loader;
 mod inventory_view;
 mod item_view;
@@ -15,6 +16,7 @@ use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResolution};
 use build_menu::{BuildMenuPlugin, BuildMode};
+use building_panel::BuildingPanelPlugin;
 use inventory_view::InventoryViewPlugin;
 use item_view::ItemViewPlugin;
 use simulation::{ActiveSimulation, SimulationPlugin};
@@ -26,7 +28,8 @@ const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
 const CONTROLS_HINT: &str =
     "WASD / Pfeiltasten: Bewegen | Mausrad: Zoom | F11: Vollbild | ESC: Beenden
-1-5: Gebäude wählen | Linksklick: Bauen oder Gegenstand ablegen | R: Drehen | Rechtsklick: Abreißen";
+1-6: Gebäude wählen | Linksklick: Bauen, ablegen, öffnen | R: Drehen
+Rechtsklick: Abreißen, Erz abbauen | F: Fertiges nehmen";
 
 fn main() {
     let mut app = App::new();
@@ -58,6 +61,7 @@ fn add_game(app: &mut App, content: Content) {
         ItemViewPlugin,
         UiPlugin,
         BuildMenuPlugin,
+        BuildingPanelPlugin,
         InventoryViewPlugin,
     ))
     .add_systems(Startup, spawn_help);

@@ -13,6 +13,7 @@ mod grid;
 mod item;
 mod map;
 mod player;
+mod production;
 
 pub use belt::{BeltItem, Belts, Lane, BELT_SPEED, ITEM_SPACING};
 pub use building::{Building, BuildingId, BuildingKind, Buildings, PlacementError};
@@ -21,6 +22,8 @@ pub use grid::{ChunkPos, Direction, TilePos, CHUNK_SIZE};
 pub use item::{Inventory, ItemId, ItemStack};
 pub use map::{Deposit, Map, Ore};
 pub use player::{Player, PLAYER_HALF_SIZE, PLAYER_SPEED};
+use production::Surroundings;
+pub use production::{Container, Crafter, Drill, Inserter, Production, Status, CHEST_CAPACITY};
 
 /// Simulation steps per second of game time.
 pub const TICKS_PER_SECOND: u32 = 60;
@@ -28,6 +31,8 @@ pub const TICKS_PER_SECOND: u32 = 60;
 pub const UNITS_PER_TILE: i32 = 256;
 /// Chunks generated in every direction around the player's chunk.
 pub const EXPLORED_RADIUS: i32 = 3;
+/// Ticks that the player needs to mine one piece of ore by hand.
+pub const HAND_MINING_TICKS: u32 = 30;
 
 /// A player intent. Commands are the only way to influence the simulation.
 ///
@@ -46,8 +51,18 @@ pub enum Command {
     Rotate { tile: TilePos },
     /// Removes the building on the tile. Its cost and its items go to the player.
     Remove { tile: TilePos },
-    /// Puts an item from the player's inventory on the belt on the tile.
+    /// Puts an item from the player's inventory on the belt or into the building on
+    /// the tile.
     PlaceItem { tile: TilePos, item: ItemId },
+    /// Moves finished and stored items from the belt or building to the player.
+    Collect { tile: TilePos },
+    /// Changes what the machine on the tile makes. Ingredients go to the player.
+    SetRecipe {
+        tile: TilePos,
+        recipe: Option<RecipeId>,
+    },
+    /// Mines ore by hand for one tick.
+    Mine { tile: TilePos },
 }
 
 /// The complete state of a running game.
@@ -58,8 +73,11 @@ pub struct Simulation {
     map: Map,
     buildings: Buildings,
     belts: Belts,
+    production: Production,
     player: Player,
     inventory: Inventory,
+    /// Ticks spent on the current piece of ore when mining by hand.
+    hand_mining: u32,
 }
 
 impl Simulation {
@@ -80,17 +98,33 @@ impl Simulation {
             map,
             buildings: Buildings::default(),
             belts: Belts::default(),
+            production: Production::default(),
             player,
             inventory,
+            hand_mining: 0,
         }
     }
 
     /// Applies the commands in order and advances the world by one tick.
     pub fn step(&mut self, commands: &[Command]) {
+        let mut mined_tile = None;
         for command in commands {
-            self.apply(*command);
+            match *command {
+                // Counted once per tick, however often it was requested.
+                Command::Mine { tile } => mined_tile = Some(tile),
+                command => self.apply(command),
+            }
+        }
+        if let Some(tile) = mined_tile {
+            self.mine_by_hand(tile);
         }
         self.belts.advance();
+        self.production.advance(Surroundings {
+            content: &self.content,
+            buildings: &self.buildings,
+            belts: &mut self.belts,
+            map: &mut self.map,
+        });
         self.tick += 1;
     }
 
@@ -114,11 +148,12 @@ impl Simulation {
                     if kind == BuildingKind::Belt {
                         self.belts.set(origin, direction);
                     }
-                    self.buildings.insert(Building {
+                    let id = self.buildings.insert(Building {
                         kind,
                         origin,
                         direction,
                     });
+                    self.production.add(id, kind);
                 }
             }
             Command::Rotate { tile } => {
@@ -129,7 +164,9 @@ impl Simulation {
                 }
             }
             Command::Remove { tile } => {
-                if let Some(building) = self.buildings.remove(tile) {
+                if let Some((id, building)) = self.buildings.remove(tile) {
+                    let contents = self.production.remove(&self.content, id);
+                    self.inventory.absorb(contents);
                     for stack in self.content.building_cost(building.kind) {
                         self.inventory.add(stack.item, stack.count);
                     }
@@ -141,11 +178,58 @@ impl Simulation {
                 }
             }
             Command::PlaceItem { tile, item } => {
-                if self.inventory.count(item) > 0 && self.belts.place(tile, item) {
+                if self.inventory.count(item) > 0 && self.hand_over(tile, item) {
                     self.inventory.take(item, 1);
                 }
             }
+            Command::Collect { tile } => {
+                while let Some(item) = self.belts.take(tile, |_| true) {
+                    self.inventory.add(item, 1);
+                }
+                if let Some((id, _)) = self.buildings.with_id_at(tile) {
+                    self.inventory.absorb(self.production.collect(id));
+                }
+            }
+            Command::SetRecipe { tile, recipe } => {
+                if let Some((id, _)) = self.buildings.with_id_at(tile) {
+                    let unused = self.production.set_recipe(&self.content, id, recipe);
+                    self.inventory.absorb(unused);
+                }
+            }
+            // Handled by `step`, which counts it once per tick.
+            Command::Mine { .. } => {}
         }
+    }
+
+    /// Puts an item on a belt or into a building. Returns whether there was room.
+    fn hand_over(&mut self, tile: TilePos, item: ItemId) -> bool {
+        match self.buildings.with_id_at(tile) {
+            Some((_, building)) if building.kind == BuildingKind::Belt => {
+                self.belts.place(tile, item)
+            }
+            Some((id, _)) => self.production.put(&self.content, id, item),
+            None => false,
+        }
+    }
+
+    fn mine_by_hand(&mut self, tile: TilePos) {
+        if self.map.deposit(tile).is_none() {
+            return;
+        }
+        self.hand_mining += 1;
+        if self.hand_mining >= HAND_MINING_TICKS {
+            self.hand_mining = 0;
+            if let Some(ore) = self.map.mine(tile) {
+                self.inventory.add(self.content.ore_item(ore), 1);
+            }
+        }
+    }
+
+    /// What the building on a tile is doing, or `None` if it never works.
+    pub fn status(&self, tile: TilePos) -> Option<Status> {
+        let (id, building) = self.buildings.with_id_at(tile)?;
+        self.production
+            .status(&self.content, &self.map, id, building)
     }
 
     /// Checks whether a building fits with its bottom left corner at `origin`.
@@ -183,6 +267,10 @@ impl Simulation {
 
     pub fn belts(&self) -> &Belts {
         &self.belts
+    }
+
+    pub fn production(&self) -> &Production {
+        &self.production
     }
 
     pub fn player(&self) -> &Player {
@@ -463,5 +551,202 @@ mod tests {
         ]);
         assert_eq!(sim.buildings().iter().count(), 0);
         assert_eq!(sim.check_placement(BuildingKind::Assembler, origin), Ok(()));
+    }
+
+    fn place(kind: BuildingKind, x: i32, y: i32, direction: Direction) -> Command {
+        Command::Build {
+            kind,
+            origin: TilePos::new(x, y),
+            direction,
+        }
+    }
+
+    fn run(sim: &mut Simulation, ticks: u32) {
+        for _ in 0..ticks {
+            sim.step(&[]);
+        }
+    }
+
+    fn chest_items(sim: &Simulation, tile: TilePos) -> Inventory {
+        let (id, _) = sim.buildings().with_id_at(tile).expect("a building");
+        match sim.production().container(id) {
+            Some(Container::Chest(items)) => items.clone(),
+            other => panic!("expected a chest, found {other:?}"),
+        }
+    }
+
+    fn recipe(sim: &Simulation, kind: BuildingKind, key: &str) -> Option<RecipeId> {
+        sim.content()
+            .recipes_for(kind)
+            .find(|(_, recipe)| recipe.key == key)
+            .map(|(id, _)| id)
+    }
+
+    /// Ore to plate to gear, with coal arriving on a belt of its own. Ends in a chest.
+    fn gear_factory() -> (Simulation, TilePos) {
+        use BuildingKind::{Assembler, Belt, Chest, Drill, Furnace, Inserter};
+        use Direction::{East, North, South};
+        // On this map iron lies to the south of the start and coal to the west.
+        let mut sim = rich_simulation(1);
+        let mut commands = vec![
+            place(Drill, 0, -20, North),
+            place(Drill, -18, 8, South),
+            place(Furnace, 2, -3, North),
+            place(Inserter, 1, -3, East),
+            place(Inserter, 2, -1, South),
+            place(Inserter, 4, -3, East),
+            place(Assembler, 5, -4, North),
+            place(Inserter, 8, -3, East),
+            place(Chest, 9, -3, North),
+        ];
+        commands.extend((-18..=-2).map(|y| place(Belt, 0, y, North)));
+        commands.extend((1..=7).map(|y| place(Belt, -17, y, South)));
+        commands.extend((-17..=2).map(|x| place(Belt, x, 0, East)));
+        commands.push(Command::SetRecipe {
+            tile: TilePos::new(5, -4),
+            recipe: recipe(&sim, Assembler, "gear"),
+        });
+        let expected = commands.len() - 1;
+        sim.step(&commands);
+        assert_eq!(sim.buildings().iter().count(), expected);
+        (sim, TilePos::new(9, -3))
+    }
+
+    #[test]
+    fn ore_becomes_gears_for_ten_minutes_without_help() {
+        let (mut sim, chest) = gear_factory();
+        let gear = item(&sim, "gear");
+        let minute = 60 * TICKS_PER_SECOND;
+        run(&mut sim, minute);
+        let mut previous = 0;
+        for minute_number in 2..=10 {
+            run(&mut sim, minute);
+            let gears = chest_items(&sim, chest).count(gear);
+            assert!(
+                gears >= previous + 10,
+                "only {} gears in minute {minute_number}",
+                gears - previous
+            );
+            previous = gears;
+        }
+        assert_eq!(chest_items(&sim, chest).total(), previous);
+    }
+
+    #[test]
+    fn a_factory_runs_the_same_every_time() {
+        let run_factory = || {
+            let (mut sim, _) = gear_factory();
+            run(&mut sim, 5_000);
+            sim
+        };
+        assert_eq!(run_factory(), run_factory());
+    }
+
+    #[test]
+    fn furnaces_need_fuel_and_choose_their_recipe() {
+        let mut sim = rich_simulation(1);
+        let tile = CHEST_TILE;
+        let (ore, coal) = (item(&sim, "copper_ore"), item(&sim, "coal"));
+        sim.step(&[
+            build(BuildingKind::Furnace, tile),
+            Command::PlaceItem { tile, item: ore },
+        ]);
+        run(&mut sim, 200);
+        assert_eq!(sim.status(tile), Some(Status::NoFuel));
+        sim.step(&[Command::PlaceItem { tile, item: coal }]);
+        assert_eq!(sim.status(tile), Some(Status::Working));
+        run(&mut sim, 200);
+        let plate = item(&sim, "copper_plate");
+        let before = sim.inventory().count(plate);
+        sim.step(&[Command::Collect { tile }]);
+        assert_eq!(sim.inventory().count(plate), before + 1);
+        // An empty furnace accepts a different ore.
+        let iron_ore = item(&sim, "iron_ore");
+        let iron_before = sim.inventory().count(iron_ore);
+        sim.step(&[Command::PlaceItem {
+            tile,
+            item: iron_ore,
+        }]);
+        assert_eq!(sim.inventory().count(iron_ore), iron_before - 1);
+    }
+
+    #[test]
+    fn removing_a_machine_in_the_middle_of_a_run_returns_everything() {
+        let mut sim = rich_simulation(1);
+        let before = sim.inventory().clone();
+        let tile = CHEST_TILE;
+        let plate = item(&sim, "iron_plate");
+        let gear = recipe(&sim, BuildingKind::Assembler, "gear");
+        sim.step(&[
+            build(BuildingKind::Assembler, tile),
+            Command::SetRecipe { tile, recipe: gear },
+            Command::PlaceItem { tile, item: plate },
+            Command::PlaceItem { tile, item: plate },
+            Command::PlaceItem { tile, item: plate },
+        ]);
+        run(&mut sim, 5);
+        assert_eq!(sim.status(tile), Some(Status::Working));
+        sim.step(&[Command::Remove { tile }]);
+        assert_eq!(*sim.inventory(), before);
+    }
+
+    #[test]
+    fn machines_reject_items_they_cannot_use() {
+        let mut sim = rich_simulation(1);
+        let before = sim.inventory().count(item(&sim, "coal"));
+        let coal = item(&sim, "coal");
+        let tile = CHEST_TILE;
+        sim.step(&[
+            build(BuildingKind::Assembler, tile),
+            Command::SetRecipe {
+                tile,
+                recipe: recipe(&sim, BuildingKind::Assembler, "gear"),
+            },
+            Command::PlaceItem { tile, item: coal },
+        ]);
+        assert_eq!(sim.inventory().count(coal), before);
+    }
+
+    #[test]
+    fn full_chests_stop_the_inserter_without_losing_items() {
+        let mut sim = rich_simulation(1);
+        let coal = item(&sim, "coal");
+        let (source, target) = (TilePos::new(0, 0), TilePos::new(2, 0));
+        let mut commands = vec![
+            place(BuildingKind::Chest, 0, 0, Direction::North),
+            place(BuildingKind::Inserter, 1, 0, Direction::East),
+            place(BuildingKind::Chest, 2, 0, Direction::North),
+        ];
+        let fill = |tile| (0..CHEST_CAPACITY).map(move |_| Command::PlaceItem { tile, item: coal });
+        commands.extend(fill(source));
+        commands.extend(fill(target));
+        sim.step(&commands);
+        run(&mut sim, 500);
+        assert_eq!(chest_items(&sim, source).total(), CHEST_CAPACITY);
+        sim.step(&[Command::Collect { tile: target }]);
+        run(&mut sim, 500);
+        let moved = chest_items(&sim, target).total();
+        assert!(moved >= 9, "{moved}");
+        let (hand, _) = sim
+            .buildings()
+            .with_id_at(TilePos::new(1, 0))
+            .expect("the inserter");
+        let held = sim.production().inserter(hand).and_then(Inserter::held);
+        let left = chest_items(&sim, source).total();
+        assert_eq!(left + moved + u32::from(held.is_some()), CHEST_CAPACITY);
+    }
+
+    #[test]
+    fn mining_by_hand_takes_time_and_counts_once_per_tick() {
+        let mut sim = rich_simulation(1);
+        let tile = find_tile(&sim, true);
+        let ore = sim.map().deposit(tile).expect("ore").ore;
+        let ore = sim.content().ore_item(ore);
+        let before = sim.inventory().count(ore);
+        for _ in 0..HAND_MINING_TICKS {
+            assert_eq!(sim.inventory().count(ore), before);
+            sim.step(&[Command::Mine { tile }, Command::Mine { tile }]);
+        }
+        assert_eq!(sim.inventory().count(ore), before + 1);
     }
 }

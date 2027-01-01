@@ -1,6 +1,6 @@
 # BandWurm
 
-![Version](https://img.shields.io/badge/version-0.6.0-blue?style=flat)
+![Version](https://img.shields.io/badge/version-0.7.0-blue?style=flat)
 
 A factorio inspired factory building game.
 
@@ -12,9 +12,11 @@ Dieses Spiel basiert auf **Bevy Engine (ECS, 2D & 3D)**.
 
 - **WASD / Pfeiltasten:** Spielerfigur bewegen
 - **Mausrad:** Zoomen
-- **1 bis 5:** Gebäude wählen, dieselbe Taste oder ESC legt es wieder weg
-- **Linksklick / Rechtsklick:** Bauen / Abreißen (gedrückt halten für mehrere Felder)
-- **Klick auf einen Gegenstand im Inventar:** In die Hand nehmen, Linksklick auf ein Band legt ihn ab
+- **1 bis 6:** Gebäude wählen, dieselbe Taste oder ESC legt es wieder weg
+- **Linksklick:** Bauen, ohne Auswahl ein Gebäude öffnen und zum Beispiel sein Rezept wählen
+- **Rechtsklick:** Gebäude abreißen oder Erz von Hand abbauen (gedrückt halten)
+- **F:** Fertige Gegenstände aus einem Gebäude oder von einem Band nehmen
+- **Klick auf einen Gegenstand im Inventar:** In die Hand nehmen, Linksklick legt ihn auf ein Band oder in ein Gebäude
 - **R:** Gewähltes Gebäude drehen, ohne Auswahl das Gebäude unter der Maus
 - **F11:** Vollbildmodus umschalten (Toggle zwischen Fenster- und Vollbildmodus)
 - **ESC:** Auswahl aufheben, ohne Auswahl Spiel beenden
@@ -72,6 +74,7 @@ cargo build --release
 ```text
 BandWurm/
 ├── assets/
+│   ├── data/         # Gegenstände, Rezepte und Baukosten (content.ron)
 │   ├── audio/        # Sound-Effekte und Musik
 │   ├── fonts/        # Schriftarten (.ttf, .otf)
 │   └── sprites/      # Texturen und Sprites
@@ -82,7 +85,9 @@ BandWurm/
 │   ├── simulation.rs      # Fester Takt & Befehle an die Simulation
 │   ├── world_view.rs      # Boden, Gebäude, Spielfigur & Kamera
 │   ├── build_menu.rs      # Werkzeug wählen, bauen, drehen & abreißen
-│   ├── item_view.rs       # Gegenstände auf Förderbändern
+│   ├── building_panel.rs  # Fenster mit Inhalt und Rezept eines Gebäudes
+│   ├── content_loader.rs  # Spielinhalte laden & Fehler erklären
+│   ├── item_view.rs       # Gegenstände auf Förderbändern und in Greifern
 │   ├── inventory_view.rs  # Inventar der Spielfigur
 │   ├── ui.rs              # Gemeinsame Bausteine der Oberfläche
 │   └── placeholder_art.rs # Im Code erzeugte Platzhalter-Texturen

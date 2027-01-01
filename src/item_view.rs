@@ -1,6 +1,6 @@
-//! Draws the items that travel on belts.
+//! Draws the items on belts and in the hands of inserters.
 
-use bandwurm_sim::{BeltItem, Direction, Lane, UNITS_PER_TILE};
+use bandwurm_sim::{BeltItem, Direction, ItemId, Lane, Simulation, UNITS_PER_TILE};
 use bevy::prelude::*;
 
 use crate::simulation::{tile_corner, ActiveSimulation, TILE_SIZE};
@@ -46,7 +46,8 @@ fn draw_belt_items(
         .belts()
         .items()
         .filter(|belt_item| visible_area.contains(tile_corner(belt_item.tile)))
-        .map(|belt_item| (position_on_belt(&belt_item), belt_item.item));
+        .map(|belt_item| (position_on_belt(&belt_item), belt_item.item))
+        .chain(held_items(simulation).filter(|(position, _)| visible_area.contains(*position)));
     for (mut transform, mut sprite, mut visibility) in &mut sprites {
         match visible_items.next() {
             Some((position, item)) => {
@@ -75,6 +76,17 @@ fn draw_belt_items(
         })
         .collect();
     commands.spawn_batch(missing);
+}
+
+/// Items carried by inserters with their positions in world pixels.
+fn held_items(simulation: &Simulation) -> impl Iterator<Item = (Vec2, ItemId)> + '_ {
+    simulation.buildings().iter().filter_map(|(id, building)| {
+        let inserter = simulation.production().inserter(id)?;
+        let item = inserter.held()?;
+        let reach = (inserter.arm_position() * 2.0 - 1.0) * TILE_SIZE;
+        let center = tile_corner(building.origin) + TILE_SIZE / 2.0;
+        Some((center + direction_vector(building.direction) * reach, item))
+    })
 }
 
 /// The unit vector that points in a direction.

@@ -9,6 +9,7 @@ use crate::{Direction, Map, TilePos};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 pub enum BuildingKind {
     Belt,
+    Inserter,
     Drill,
     Furnace,
     Assembler,
@@ -16,8 +17,9 @@ pub enum BuildingKind {
 }
 
 impl BuildingKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Belt,
+        Self::Inserter,
         Self::Drill,
         Self::Furnace,
         Self::Assembler,
@@ -27,7 +29,7 @@ impl BuildingKind {
     /// Edge length of the square footprint in tiles.
     pub fn size(self) -> i32 {
         match self {
-            Self::Belt | Self::Chest => 1,
+            Self::Belt | Self::Inserter | Self::Chest => 1,
             Self::Drill | Self::Furnace => 2,
             Self::Assembler => 3,
         }
@@ -35,7 +37,7 @@ impl BuildingKind {
 
     /// Whether the building faces a direction and can be rotated.
     pub fn has_direction(self) -> bool {
-        matches!(self, Self::Belt | Self::Drill)
+        matches!(self, Self::Belt | Self::Inserter | Self::Drill)
     }
 
     /// Whether the building turns items into others by recipe.
@@ -60,6 +62,22 @@ pub struct Building {
     /// The bottom left tile of the footprint.
     pub origin: TilePos,
     pub direction: Direction,
+}
+
+impl Building {
+    /// The tile that receives items from the building, if it faces a direction.
+    pub fn output_tile(&self) -> Option<TilePos> {
+        let last = self.kind.size() - 1;
+        let exit = match self.direction {
+            Direction::North => self.origin.offset(0, last),
+            Direction::East => self.origin.offset(last, last),
+            Direction::South => self.origin.offset(last, 0),
+            Direction::West => self.origin,
+        };
+        self.kind
+            .has_direction()
+            .then(|| exit.neighbor(self.direction))
+    }
 }
 
 /// Why a building cannot be placed.
@@ -95,7 +113,13 @@ impl Buildings {
 
     /// The building that covers a tile.
     pub fn at(&self, tile: TilePos) -> Option<&Building> {
-        self.by_id.get(self.by_tile.get(&tile)?)
+        self.with_id_at(tile).map(|(_, building)| building)
+    }
+
+    /// The building that covers a tile, together with its id.
+    pub fn with_id_at(&self, tile: TilePos) -> Option<(BuildingId, &Building)> {
+        let id = *self.by_tile.get(&tile)?;
+        Some((id, self.by_id.get(&id)?))
     }
 
     /// Changes whenever a building is added, rotated or removed.
@@ -132,7 +156,7 @@ impl Buildings {
     }
 
     /// Adds a building. The caller has checked the placement.
-    pub(crate) fn insert(&mut self, building: Building) {
+    pub(crate) fn insert(&mut self, building: Building) -> BuildingId {
         let id = BuildingId(self.next_id);
         self.next_id += 1;
         for tile in building.kind.footprint(building.origin) {
@@ -140,6 +164,7 @@ impl Buildings {
         }
         self.by_id.insert(id, building);
         self.revision += 1;
+        id
     }
 
     /// Turns the building on the tile clockwise and returns it, if it can turn.
@@ -154,13 +179,13 @@ impl Buildings {
     }
 
     /// Removes the building on the tile and returns it, if there is one.
-    pub(crate) fn remove(&mut self, tile: TilePos) -> Option<Building> {
+    pub(crate) fn remove(&mut self, tile: TilePos) -> Option<(BuildingId, Building)> {
         let id = *self.by_tile.get(&tile)?;
         let building = self.by_id.remove(&id)?;
         for tile in building.kind.footprint(building.origin) {
             self.by_tile.remove(&tile);
         }
         self.revision += 1;
-        Some(building)
+        Some((id, building))
     }
 }

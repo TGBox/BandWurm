@@ -61,6 +61,7 @@ fn explain(error: &ContentError) -> String {
 pub fn building_name(kind: BuildingKind) -> &'static str {
     match kind {
         BuildingKind::Belt => "Förderband",
+        BuildingKind::Inserter => "Greifer",
         BuildingKind::Drill => "Bohrer",
         BuildingKind::Furnace => "Ofen",
         BuildingKind::Assembler => "Montagemaschine",

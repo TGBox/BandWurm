@@ -39,7 +39,14 @@ pub struct Deposit {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Map {
     seed: u64,
-    chunks: BTreeMap<ChunkPos, Vec<Option<Deposit>>>,
+    chunks: BTreeMap<ChunkPos, Chunk>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Chunk {
+    deposits: Vec<Option<Deposit>>,
+    /// Number of tiles whose ore has been used up.
+    exhausted: u32,
 }
 
 impl Map {
@@ -60,7 +67,27 @@ impl Map {
 
     /// The ore in a tile, or `None` if there is none or the chunk does not exist yet.
     pub fn deposit(&self, tile: TilePos) -> Option<Deposit> {
-        self.chunks.get(&tile.chunk())?[tile.index_in_chunk()]
+        self.chunks.get(&tile.chunk())?.deposits[tile.index_in_chunk()]
+    }
+
+    /// Number of tiles in a chunk whose ore has been used up. Changes whenever the
+    /// ground has to be drawn again.
+    pub fn exhausted_tiles(&self, chunk: ChunkPos) -> u32 {
+        self.chunks.get(&chunk).map_or(0, |chunk| chunk.exhausted)
+    }
+
+    /// Takes one piece of ore out of the ground.
+    pub(crate) fn mine(&mut self, tile: TilePos) -> Option<Ore> {
+        let chunk = self.chunks.get_mut(&tile.chunk())?;
+        let slot = &mut chunk.deposits[tile.index_in_chunk()];
+        let deposit = slot.as_mut()?;
+        let ore = deposit.ore;
+        deposit.amount -= 1;
+        if deposit.amount == 0 {
+            *slot = None;
+            chunk.exhausted += 1;
+        }
+        Some(ore)
     }
 
     /// Generates all missing chunks in the square around `center`.
@@ -95,9 +122,9 @@ impl Field {
     }
 }
 
-fn generate_chunk(seed: u64, chunk: ChunkPos) -> Vec<Option<Deposit>> {
+fn generate_chunk(seed: u64, chunk: ChunkPos) -> Chunk {
     let fields = fields_near(seed, chunk);
-    chunk
+    let deposits = chunk
         .tiles()
         .map(|tile| {
             fields
@@ -110,7 +137,11 @@ fn generate_chunk(seed: u64, chunk: ChunkPos) -> Vec<Option<Deposit>> {
                     amount: 200 + 20 * strength.unsigned_abs(),
                 })
         })
-        .collect()
+        .collect();
+    Chunk {
+        deposits,
+        exhausted: 0,
+    }
 }
 
 /// Collects every field that could reach into the chunk.
@@ -199,6 +230,22 @@ mod tests {
     }
 
     #[test]
+    fn mining_uses_up_the_ore() {
+        let mut map = generated(1, ChunkPos::default(), 1);
+        let (tile, deposit) = ChunkPos::default()
+            .neighborhood(1)
+            .flat_map(ChunkPos::tiles)
+            .find_map(|tile| Some((tile, map.deposit(tile)?)))
+            .expect("there is ore near the start");
+        for _ in 0..deposit.amount {
+            assert_eq!(map.mine(tile), Some(deposit.ore));
+        }
+        assert_eq!(map.mine(tile), None);
+        assert_eq!(map.deposit(tile), None);
+        assert_eq!(map.exhausted_tiles(tile.chunk()), 1);
+    }
+
+    #[test]
     fn different_seeds_give_different_maps() {
         let center = ChunkPos { x: 10, y: 10 };
         assert_ne!(
@@ -212,8 +259,8 @@ mod tests {
         for seed in 0..50 {
             let map = generated(seed, ChunkPos::default(), 1);
             for ore in Ore::ALL {
-                let tiles = map.chunks.values().flatten().flatten();
-                let count = tiles.filter(|deposit| deposit.ore == ore).count();
+                let tiles = map.chunks.values().flat_map(|chunk| &chunk.deposits);
+                let count = tiles.flatten().filter(|d| d.ore == ore).count();
                 assert!(count >= 40, "seed {seed}: {count} tiles of {ore:?}");
             }
         }

@@ -26,6 +26,7 @@
     },
     building_costs: {
         Belt: {"iron_plate": 1},
+        Inserter: {"iron_plate": 1, "gear": 1, "circuit": 1},
         Drill: {"iron_plate": 10, "gear": 3, "circuit": 2},
         Furnace: {"iron_plate": 8},
         Assembler: {"iron_plate": 9, "gear": 5, "circuit": 3},

@@ -76,6 +76,28 @@ impl LaneItems {
         self.stuck = 0;
     }
 
+    /// Takes the first item within a range of positions that fulfills a condition.
+    pub(super) fn take(
+        &mut self,
+        range: std::ops::Range<i32>,
+        wanted: impl Fn(ItemId) -> bool,
+    ) -> Option<ItemId> {
+        let (index, item) = self
+            .iter()
+            .enumerate()
+            .skip_while(|(_, (position, _))| *position < range.start)
+            .take_while(|(_, (position, _))| *position < range.end)
+            .find(|(_, (_, item))| wanted(*item))
+            .map(|(index, (_, item))| (index, item))?;
+        let (removed_gap, _) = self.items.remove(index)?;
+        match self.items.get_mut(index) {
+            Some((gap, _)) => *gap += removed_gap,
+            None => self.last_position -= removed_gap,
+        }
+        self.stuck = self.stuck.min(index);
+        Some(item)
+    }
+
     /// Puts an item back at the exit that was just removed from there.
     pub(super) fn push_front_at_end(&mut self, item: ItemId) {
         self.items.push_front((0, item));
@@ -184,6 +206,17 @@ mod tests {
         }
         assert_eq!(positions(&lane)[0], 0);
         assert_eq!(lane.iter().count(), 2);
+    }
+
+    #[test]
+    fn taking_an_item_leaves_the_others_in_place() {
+        let mut lane = lane(&[0, 100, 200]);
+        assert_eq!(lane.take(50..100, |_| true), None);
+        assert_eq!(lane.take(50..150, |_| false), None);
+        assert!(lane.take(50..150, |_| true).is_some());
+        assert_eq!(positions(&lane), [0, 200]);
+        assert!(lane.take(150..250, |_| true).is_some());
+        assert_eq!(lane.last_position, 0);
     }
 
     #[test]

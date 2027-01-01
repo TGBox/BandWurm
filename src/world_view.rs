@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use bandwurm_sim::{
     Building, BuildingId, BuildingKind, ChunkPos, Direction, ItemId, ItemShape, Ore, Simulation,
-    CHUNK_SIZE, EXPLORED_RADIUS, PLAYER_HALF_SIZE,
+    Status, TilePos, CHUNK_SIZE, EXPLORED_RADIUS, PLAYER_HALF_SIZE,
 };
 use bevy::camera::ScalingMode;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
@@ -34,7 +34,8 @@ impl Plugin for WorldViewPlugin {
                 Update,
                 (
                     draw_ground,
-                    draw_buildings,
+                    redraw_mined_ground,
+                    (draw_buildings, update_status_lights).chain(),
                     (move_player_and_camera, zoom_camera).chain(),
                 ),
             );
@@ -60,7 +61,15 @@ impl Art {
 }
 
 #[derive(Component)]
-struct GroundChunk(ChunkPos);
+struct GroundChunk {
+    position: ChunkPos,
+    /// Used up ore tiles when the chunk was drawn.
+    exhausted: u32,
+}
+
+/// A light that shows whether the building on a tile works.
+#[derive(Component)]
+struct StatusLight(TilePos);
 
 #[derive(Component)]
 struct PlayerSprite;
@@ -109,6 +118,7 @@ fn spawn_camera_and_player(mut commands: Commands) {
 fn building_color(kind: BuildingKind) -> Color {
     match kind {
         BuildingKind::Belt => Color::srgb_u8(200, 170, 70),
+        BuildingKind::Inserter => Color::srgb_u8(170, 200, 90),
         BuildingKind::Drill => Color::srgb_u8(115, 160, 110),
         BuildingKind::Furnace => Color::srgb_u8(190, 110, 90),
         BuildingKind::Assembler => Color::srgb_u8(110, 130, 190),
@@ -134,8 +144,8 @@ fn draw_ground(
     let wanted: HashSet<ChunkPos> = center.neighborhood(EXPLORED_RADIUS).collect();
     let mut present = HashSet::new();
     for (entity, chunk) in &chunks {
-        if wanted.contains(&chunk.0) {
-            present.insert(chunk.0);
+        if wanted.contains(&chunk.position) {
+            present.insert(chunk.position);
         } else {
             commands.entity(entity).despawn();
         }
@@ -143,7 +153,10 @@ fn draw_ground(
     for &chunk in wanted.difference(&present) {
         let center = tile_corner(chunk.origin()) + CHUNK_SIZE as f32 * TILE_SIZE / 2.0;
         commands.spawn((
-            GroundChunk(chunk),
+            GroundChunk {
+                position: chunk,
+                exhausted: simulation.map().exhausted_tiles(chunk),
+            },
             TilemapChunk {
                 chunk_size: UVec2::splat(CHUNK_SIZE as u32),
                 tile_display_size: UVec2::splat(TILE_SIZE as u32),
@@ -153,6 +166,21 @@ fn draw_ground(
             ground_tiles(simulation, chunk),
             Transform::from_translation(center.extend(GROUND_LAYER)),
         ));
+    }
+}
+
+/// Updates chunks in which ore has been used up.
+fn redraw_mined_ground(
+    active: Res<ActiveSimulation>,
+    mut chunks: Query<(&mut GroundChunk, &mut TilemapChunkTileData)>,
+) {
+    let simulation = active.get();
+    for (mut chunk, mut tiles) in &mut chunks {
+        let exhausted = simulation.map().exhausted_tiles(chunk.position);
+        if chunk.exhausted != exhausted {
+            chunk.exhausted = exhausted;
+            *tiles = ground_tiles(simulation, chunk.position);
+        }
     }
 }
 
@@ -204,7 +232,34 @@ fn draw_buildings(
             building.direction,
             building_color(building.kind),
         );
+        if active.get().status(building.origin).is_some() {
+            let corner = Vec2::splat(6.0) - building_extent(building.kind) / 2.0;
+            entity.with_child((
+                StatusLight(building.origin),
+                Sprite::from_color(Color::WHITE, Vec2::splat(5.0)),
+                Transform::from_translation(corner.extend(0.2)),
+            ));
+        }
         sprites.insert(id, (entity.id(), building.clone()));
+    }
+}
+
+/// Green while working, yellow while waiting, red if the player has to act.
+fn update_status_lights(
+    active: Res<ActiveSimulation>,
+    mut lights: Query<(&StatusLight, &mut Sprite)>,
+) {
+    for (light, mut sprite) in &mut lights {
+        let color = match active.get().status(light.0) {
+            Some(Status::Working) => Color::srgb(0.3, 1.0, 0.4),
+            Some(Status::Waiting | Status::MissingItems | Status::OutputFull) => {
+                Color::srgb(1.0, 0.85, 0.3)
+            }
+            _ => Color::srgb(1.0, 0.25, 0.2),
+        };
+        if sprite.color != color {
+            sprite.color = color;
+        }
     }
 }
 
@@ -227,7 +282,15 @@ pub fn insert_building_art(
         color,
         ..default()
     });
-    if kind.has_direction() {
+    let building = Building {
+        kind,
+        origin: TilePos::default(),
+        direction,
+    };
+    if let Some(output) = building.output_tile() {
+        // The arrow lies on the tile through which items leave the building.
+        let exit = tile_corner(output.neighbor(direction.opposite())) + TILE_SIZE / 2.0;
+        let position = exit - building_extent(kind) / 2.0;
         let quarter_turns = match direction {
             Direction::North => 0.0,
             Direction::East => 1.0,
@@ -241,7 +304,7 @@ pub fn insert_building_art(
                 color: Color::srgba(0.1, 0.1, 0.14, color.alpha()),
                 ..default()
             },
-            Transform::from_xyz(0.0, 0.0, 0.1)
+            Transform::from_translation(position.extend(0.1))
                 .with_rotation(Quat::from_rotation_z(-FRAC_PI_2 * quarter_turns)),
         ));
     }

@@ -70,6 +70,13 @@ impl Inventory {
         }
         complete
     }
+
+    /// Moves everything from another inventory into this one.
+    pub(crate) fn absorb(&mut self, other: Inventory) {
+        for stack in other.iter() {
+            self.add(stack.item, stack.count);
+        }
+    }
 }
 
 impl FromIterator<ItemStack> for Inventory {

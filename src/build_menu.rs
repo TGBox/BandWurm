@@ -4,6 +4,7 @@ use bandwurm_sim::{BuildingKind, Command, Direction, ItemId, PlacementError, Sim
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+use crate::building_panel::{status_text, OpenBuilding};
 use crate::content_loader::building_name;
 use crate::simulation::{tile_at, tile_corner, ActiveSimulation, CommandQueue};
 use crate::ui::{button, label, set_text, Active, ButtonAction, ButtonPressed, PointerOverUi};
@@ -16,6 +17,7 @@ const SELECTION_KEYS: [KeyCode; BuildingKind::ALL.len()] = [
     KeyCode::Digit3,
     KeyCode::Digit4,
     KeyCode::Digit5,
+    KeyCode::Digit6,
 ];
 
 pub struct BuildMenuPlugin;
@@ -31,7 +33,7 @@ impl Plugin for BuildMenuPlugin {
                     find_hovered_tile,
                     select_tool,
                     rotate,
-                    use_tool,
+                    (use_tool, remove_and_mine, collect),
                     (draw_ghost, highlight_selection, show_hint),
                 )
                     .chain(),
@@ -43,7 +45,7 @@ impl Plugin for BuildMenuPlugin {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     Build(BuildingKind),
-    /// Puts an item from the inventory on belts.
+    /// Puts an item from the inventory on belts or into buildings.
     Item(ItemId),
 }
 
@@ -73,7 +75,7 @@ impl BuildMode {
     }
 }
 
-/// The tile below the mouse cursor.
+/// The tile below the mouse cursor, unless the cursor is above the interface.
 #[derive(Resource, Default)]
 struct HoveredTile(Option<TilePos>);
 
@@ -149,11 +151,13 @@ fn spawn_menu(mut commands: Commands) {
 fn find_hovered_tile(
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
+    over_ui: Res<PointerOverUi>,
     mut hovered: ResMut<HoveredTile>,
 ) {
     let (camera, transform) = *camera;
     hovered.0 = window
         .cursor_position()
+        .filter(|_| !over_ui.0)
         .and_then(|cursor| camera.viewport_to_world_2d(transform, cursor).ok())
         .map(tile_at);
 }
@@ -169,8 +173,9 @@ fn select_tool(
         }
     }
     for ButtonPressed(action) in buttons.read() {
-        let ButtonAction::SelectTool(tool) = *action;
-        mode.toggle(tool);
+        if let ButtonAction::SelectTool(tool) = *action {
+            mode.toggle(tool);
+        }
     }
 }
 
@@ -191,27 +196,30 @@ fn rotate(
     }
 }
 
+/// Takes finished items from the building or belt below the cursor.
+fn collect(
+    keys: Res<ButtonInput<KeyCode>>,
+    hovered: Res<HoveredTile>,
+    mut queue: ResMut<CommandQueue>,
+) {
+    if let Some(tile) = hovered.0.filter(|_| keys.pressed(KeyCode::KeyF)) {
+        queue.push(Command::Collect { tile });
+    }
+}
+
+/// Uses the selected tool with the left button, or opens a building without one.
 fn use_tool(
     buttons: Res<ButtonInput<MouseButton>>,
-    over_ui: Res<PointerOverUi>,
     hovered: Res<HoveredTile>,
     mode: Res<BuildMode>,
     active: Res<ActiveSimulation>,
+    mut open: ResMut<OpenBuilding>,
     mut queue: ResMut<CommandQueue>,
 ) {
-    let Some(tile) = hovered.0.filter(|_| !over_ui.0) else {
+    let Some(tile) = hovered.0.filter(|_| buttons.pressed(MouseButton::Left)) else {
         return;
     };
     let simulation = active.get();
-    if buttons.pressed(MouseButton::Right) {
-        if simulation.buildings().at(tile).is_some() {
-            queue.push(Command::Remove { tile });
-        }
-        return;
-    }
-    if !buttons.pressed(MouseButton::Left) {
-        return;
-    }
     match mode.selected {
         Some(Tool::Build(kind)) => {
             let origin = origin_below_cursor(kind, tile);
@@ -224,7 +232,39 @@ fn use_tool(
             }
         }
         Some(Tool::Item(item)) => queue.push(Command::PlaceItem { tile, item }),
-        None => {}
+        None => {
+            if buttons.just_pressed(MouseButton::Left) {
+                let building = simulation.buildings().at(tile);
+                open.0 = building
+                    .filter(|building| building.kind != BuildingKind::Belt)
+                    .map(|_| tile);
+            }
+        }
+    }
+}
+
+/// Removes buildings or mines ore with the right button.
+///
+/// The button keeps its purpose until it is released, so that removing a building
+/// does not go on with mining the ore below it.
+fn remove_and_mine(
+    buttons: Res<ButtonInput<MouseButton>>,
+    hovered: Res<HoveredTile>,
+    active: Res<ActiveSimulation>,
+    mut queue: ResMut<CommandQueue>,
+    mut removing: Local<bool>,
+) {
+    let Some(tile) = hovered.0.filter(|_| buttons.pressed(MouseButton::Right)) else {
+        return;
+    };
+    let on_building = active.get().buildings().at(tile).is_some();
+    if buttons.just_pressed(MouseButton::Right) {
+        *removing = on_building;
+    }
+    match (*removing, on_building) {
+        (true, true) => queue.push(Command::Remove { tile }),
+        (false, false) => queue.push(Command::Mine { tile }),
+        _ => {}
     }
 }
 
@@ -262,12 +302,14 @@ fn highlight_selection(mode: Res<BuildMode>, mut buttons: Query<(&ButtonAction, 
         return;
     }
     for (action, mut active) in &mut buttons {
-        let ButtonAction::SelectTool(tool) = *action;
-        active.0 = mode.selected == Some(tool);
+        if let ButtonAction::SelectTool(tool) = *action {
+            active.0 = mode.selected == Some(tool);
+        }
     }
 }
 
-/// Shows the cost of the selected building, or why it does not fit at the cursor.
+/// Shows the cost of the selected building or why it does not fit at the cursor.
+/// Without a selection it describes the building below the cursor.
 fn show_hint(
     mode: Res<BuildMode>,
     hovered: Res<HoveredTile>,
@@ -275,17 +317,26 @@ fn show_hint(
     mut hint: Single<&mut Text, With<HintText>>,
 ) {
     let simulation = active.get();
-    let text = mode.building().map_or_else(String::new, |kind| {
-        let problem = hovered.0.and_then(|tile| {
-            simulation
-                .check_placement(kind, origin_below_cursor(kind, tile))
-                .err()
-        });
-        match problem {
-            Some(error) => explain(error, kind, simulation),
-            None => format!("Kosten: {}", cost_text(simulation, kind)),
-        }
-    });
+    let describe_hovered = || {
+        let tile = hovered.0?;
+        let name = building_name(simulation.buildings().at(tile)?.kind);
+        let status = simulation.status(tile).map(status_text);
+        Some(status.map_or(name.into(), |status| format!("{name}: {status}")))
+    };
+    let text = mode.building().map_or_else(
+        || describe_hovered().unwrap_or_default(),
+        |kind| {
+            let problem = hovered.0.and_then(|tile| {
+                simulation
+                    .check_placement(kind, origin_below_cursor(kind, tile))
+                    .err()
+            });
+            match problem {
+                Some(error) => explain(error, kind, simulation),
+                None => format!("Kosten: {}", cost_text(simulation, kind)),
+            }
+        },
+    );
     set_text(&mut hint, text);
 }
 
@@ -310,13 +361,13 @@ mod tests {
             )))
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<PointerOverUi>()
+            .init_resource::<OpenBuilding>()
             .insert_resource(HoveredTile(Some(TILE)))
             .insert_resource(BuildMode {
                 selected: Some(Tool::Build(BuildingKind::Belt)),
                 direction: Direction::East,
             })
-            .add_systems(Update, (rotate, use_tool).chain());
+            .add_systems(Update, (rotate, use_tool, remove_and_mine).chain());
         app
     }
 

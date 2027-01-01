@@ -124,13 +124,51 @@ impl Belts {
 
     /// Puts an item in the middle of a belt. Returns whether there was room.
     pub(crate) fn place(&mut self, tile: TilePos, item: ItemId) -> bool {
+        Lane::BOTH
+            .into_iter()
+            .any(|lane| self.place_on_lane(tile, lane, item))
+    }
+
+    /// Puts an item that arrives from the side on the far lane of a belt.
+    pub(crate) fn drop_from_side(
+        &mut self,
+        tile: TilePos,
+        movement: Direction,
+        item: ItemId,
+    ) -> bool {
+        let Some(&direction) = self.directions.get(&tile) else {
+            return false;
+        };
+        let lane = if movement == direction.counterclockwise() {
+            Lane::Left
+        } else {
+            Lane::Right
+        };
+        self.place_on_lane(tile, lane, item)
+    }
+
+    fn place_on_lane(&mut self, tile: TilePos, lane: Lane, item: ItemId) -> bool {
         self.rebuild_lines();
         let Some(&(line, segment)) = self.locations.get(&tile) else {
             return false;
         };
         let position = segment as i32 * UNITS_PER_TILE + UNITS_PER_TILE / 2;
+        self.lines[line].lanes[lane as usize].insert(position, item)
+    }
+
+    /// Takes an item that fulfills a condition from a belt.
+    pub(crate) fn take(
+        &mut self,
+        tile: TilePos,
+        wanted: impl Fn(ItemId) -> bool,
+    ) -> Option<ItemId> {
+        self.rebuild_lines();
+        let &(line, segment) = self.locations.get(&tile)?;
+        let start = segment as i32 * UNITS_PER_TILE;
         let lanes = &mut self.lines[line].lanes;
-        lanes.iter_mut().any(|lane| lane.insert(position, item))
+        lanes
+            .iter_mut()
+            .find_map(|lane| lane.take(start..start + UNITS_PER_TILE, &wanted))
     }
 
     /// Moves all items by one tick.

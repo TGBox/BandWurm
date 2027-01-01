@@ -1,5 +1,6 @@
 //! Shared building blocks for the user interface.
 
+use bandwurm_sim::RecipeId;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
@@ -30,6 +31,9 @@ pub struct PointerOverUi(pub bool);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonAction {
     SelectTool(Tool),
+    SetRecipe(RecipeId),
+    CollectFromOpenBuilding,
+    CloseBuilding,
 }
 
 /// Sent once whenever the player presses a button.

@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.7.0
+
+- 2027-01-02 (a643b2b): feat: add drills, inserters, furnaces, assemblers and chests
+
 ## SemVer v0.6.0
 
-- 2027-01-02 (145b4b6): feat: define items, recipes and building costs in a data file
+- 2027-01-02 (777a968): feat: define items, recipes and building costs in a data file
 
 ## SemVer v0.5.0
 
