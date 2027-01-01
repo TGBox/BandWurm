@@ -1,20 +1,20 @@
-mod game;
+mod simulation;
 
+use bandwurm_sim::{WORLD_HALF_HEIGHT, WORLD_HALF_WIDTH};
 use bevy::app::AppExit;
+use bevy::camera::ScalingMode;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResolution};
-use game::{GameState, CONTROLS_HINT, PLAYER_SIZE, WINDOW_HEIGHT, WINDOW_TITLE, WINDOW_WIDTH};
+use simulation::{units_to_pixels, SimulationPlugin};
 
-#[derive(Resource)]
-struct AppGameState(GameState);
-
-#[derive(Component)]
-struct Player;
+const WINDOW_TITLE: &str = "BandWurm";
+const WINDOW_WIDTH: u32 = 1280;
+const WINDOW_HEIGHT: u32 = 720;
+const CONTROLS_HINT: &str = "WASD / Pfeiltasten: Bewegen | F11: Vollbild | ESC: Beenden";
 
 fn main() {
     App::new()
         .insert_resource(ClearColor(Color::srgb_u8(26, 27, 38)))
-        .insert_resource(AppGameState(GameState::new(0.0, 0.0)))
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: WINDOW_TITLE.into(),
@@ -25,18 +25,23 @@ fn main() {
             }),
             ..default()
         }))
+        .add_plugins(SimulationPlugin)
         .add_systems(Startup, setup_scene)
-        .add_systems(Update, (handle_window_controls, move_player_system))
+        .add_systems(Update, handle_window_controls)
         .run();
 }
 
 fn setup_scene(mut commands: Commands) {
-    commands.spawn(Camera2d);
-
+    // Keeps the whole world visible at every window size.
     commands.spawn((
-        Player,
-        Sprite::from_color(Color::srgb_u8(122, 162, 247), Vec2::splat(PLAYER_SIZE)),
-        Transform::from_xyz(0.0, 0.0, 0.0),
+        Camera2d,
+        Projection::Orthographic(OrthographicProjection {
+            scaling_mode: ScalingMode::AutoMin {
+                min_width: units_to_pixels(WORLD_HALF_WIDTH * 2),
+                min_height: units_to_pixels(WORLD_HALF_HEIGHT * 2),
+            },
+            ..OrthographicProjection::default_2d()
+        }),
     ));
 
     commands.spawn((
@@ -71,7 +76,6 @@ fn setup_scene(mut commands: Commands) {
 
 fn handle_window_controls(
     keyboard_input: Res<ButtonInput<KeyCode>>,
-    mut app_state: ResMut<AppGameState>,
     mut window_query: Query<&mut Window, With<PrimaryWindow>>,
     mut exit_writer: MessageWriter<AppExit>,
 ) {
@@ -80,60 +84,12 @@ fn handle_window_controls(
     }
 
     if keyboard_input.just_pressed(KeyCode::F11) {
-        let fullscreen = app_state.0.toggle_fullscreen();
         if let Ok(mut window) = window_query.single_mut() {
-            window.mode = if fullscreen {
+            window.mode = if window.mode == WindowMode::Windowed {
                 WindowMode::BorderlessFullscreen(MonitorSelection::Current)
             } else {
                 WindowMode::Windowed
             };
         }
-    }
-}
-
-fn move_player_system(
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    time: Res<Time>,
-    mut app_state: ResMut<AppGameState>,
-    window_query: Query<&Window, With<PrimaryWindow>>,
-    mut player_query: Query<&mut Transform, With<Player>>,
-) {
-    let mut dir_x = 0.0_f32;
-    let mut dir_y = 0.0_f32;
-
-    if keyboard_input.pressed(KeyCode::KeyA) || keyboard_input.pressed(KeyCode::ArrowLeft) {
-        dir_x -= 1.0;
-    }
-    if keyboard_input.pressed(KeyCode::KeyD) || keyboard_input.pressed(KeyCode::ArrowRight) {
-        dir_x += 1.0;
-    }
-    if keyboard_input.pressed(KeyCode::KeyW) || keyboard_input.pressed(KeyCode::ArrowUp) {
-        dir_y += 1.0;
-    }
-    if keyboard_input.pressed(KeyCode::KeyS) || keyboard_input.pressed(KeyCode::ArrowDown) {
-        dir_y -= 1.0;
-    }
-
-    let (half_w, half_h) = window_query
-        .single()
-        .map(|w| (w.width() / 2.0, w.height() / 2.0))
-        .unwrap_or((WINDOW_WIDTH as f32 / 2.0, WINDOW_HEIGHT as f32 / 2.0));
-    let half_player = PLAYER_SIZE / 2.0;
-    let bound_x = (half_w - half_player).max(0.0);
-    let bound_y = (half_h - half_player).max(0.0);
-
-    app_state.0.move_player(
-        dir_x,
-        dir_y,
-        time.delta_secs(),
-        -bound_x,
-        bound_x,
-        -bound_y,
-        bound_y,
-    );
-
-    if let Ok(mut transform) = player_query.single_mut() {
-        transform.translation.x = app_state.0.player_x;
-        transform.translation.y = app_state.0.player_y;
     }
 }

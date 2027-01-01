@@ -1,6 +1,6 @@
 # BandWurm
 
-![Version](https://img.shields.io/badge/version-0.1.0-blue?style=flat)
+![Version](https://img.shields.io/badge/version-0.2.0-blue?style=flat)
 
 A factorio inspired factory building game.
 
@@ -10,10 +10,10 @@ Dieses Spiel basiert auf **Bevy Engine (ECS, 2D & 3D)**.
 
 ## Steuerung & Features
 
-- **WASD / Pfeiltasten:** Spielerfigur bewegen (zeitbasiert mit Delta-Time)
+- **WASD / Pfeiltasten:** Spielerfigur bewegen
 - **F11:** Vollbildmodus umschalten (Toggle zwischen Fenster- und Vollbildmodus)
 - **ESC:** Spiel beenden
-- **Entkoppelte Spiellogik:** Kernzustand in `src/game.rs`, Engine-Loop in `src/main.rs`
+- **Entkoppelte Spiellogik:** Die Simulation in `crates/sim` läuft ohne Bevy mit 60 festen Ticks pro Sekunde
 
 ## Schnellstart
 
@@ -25,17 +25,23 @@ Voraussetzungen: [Rust & Cargo](https://rustup.rs/)
 cargo run
 ```
 
-- Unit-Tests (Spiellogik) ausführen:
+- Nur die Simulation testen (schnell, ohne Bevy):
 
 ```bash
-cargo test
+cargo test -p bandwurm_sim
+```
+
+- Alle Tests ausführen:
+
+```bash
+cargo test --workspace
 ```
 
 - Code formatieren & prüfen:
 
 ```bash
 cargo fmt
-cargo clippy --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 - Release-Build erstellen:
@@ -52,9 +58,11 @@ BandWurm/
 │   ├── audio/        # Sound-Effekte und Musik
 │   ├── fonts/        # Schriftarten (.ttf, .otf)
 │   └── sprites/      # Texturen und Sprites
+├── crates/
+│   └── sim/          # Deterministische Spiellogik ohne Bevy & Unit-Tests
 ├── src/
-│   ├── game.rs       # Engine-unabhängige Spiellogik & Unit-Tests
-│   └── main.rs       # Engine-Setup, Game-Loop & Rendering
+│   ├── main.rs       # Fenster, Kamera & Oberfläche
+│   └── simulation.rs # Fester Takt, Eingabe & Darstellung der Simulation
 ├── Cargo.toml
 └── README.md
 ```

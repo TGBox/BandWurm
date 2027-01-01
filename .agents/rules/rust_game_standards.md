@@ -1,12 +1,14 @@
 # Rust Game Development Richtlinien
 
 1. **Entkopplung von Spiellogik & Engine**:
-   - Halte die reine Spiellogik (Zustandsautomaten, Bewegung, Kollisionen, Punktestand) in `src/game.rs` oder eigenen Modulen frei von Render- und Window-Abhängigkeiten.
-   - Verwende `src/main.rs` für Engine-Initialisierung, Event-Handling und Rendering.
+   - Halte die reine Spiellogik (Zustandsautomaten, Bewegung, Kollisionen, Punktestand) in der Crate `crates/sim` (`bandwurm_sim`). Sie darf weder Bevy noch andere Render- oder Window-Abhängigkeiten haben.
+   - Die App ändert den Spielzustand nur über Befehle (`Command`) und liest ihn zum Zeichnen aus.
+   - Verwende `src/` für Engine-Initialisierung, Event-Handling und Rendering.
 
-2. **Zeitbasierte Simulation (`dt`)**:
-   - Berechne sämtliche Bewegungen, Physik und Timer ausschließlich zeitbasiert mit Delta-Time (`dt` in Sekunden) und niemals frameraten-abhängig.
-   - Normalisiere diagonale Bewegungsvektoren vor der Skalierung mit Geschwindigkeit und `dt`.
+2. **Feste Ticks und Delta-Time (`dt`)**:
+   - Die Simulation läuft mit festen Ticks (60 pro Sekunde) und rechnet mit ganzen Zahlen, damit gleiche Befehle immer denselben Zustand ergeben. Sie verwendet kein `dt`.
+   - Berechne alles außerhalb der Simulation (Kamera, Animationen, Effekte) zeitbasiert mit Delta-Time (`dt` in Sekunden) und niemals frameraten-abhängig.
+   - Normalisiere diagonale Bewegungsvektoren vor der Skalierung mit der Geschwindigkeit.
 
 3. **Fenster- und Vollbildmodus**:
    - Jedes Spiel muss sowohl im skalierbaren Fenstermodus als auch im Vollbildmodus (Toggle via `F11`) zuverlässig funktionieren.
@@ -17,5 +19,5 @@
    - Lade Assets beim Start oder in Ladezuständen – niemals pro Frame im Render-Loop – und stelle im Fehlerfall einen Graceful Fallback bereit.
 
 5. **Headless-Tests & Code-Qualität**:
-   - Teste Spiellogik headless mit `cargo test` ohne Grafiktreiber-Abhängigkeit.
-   - Stelle sicher, dass `cargo fmt --all -- --check` und `cargo clippy --all-targets -- -D warnings` fehlerfrei durchlaufen.
+   - Teste Spiellogik headless mit `cargo test -p bandwurm_sim` ohne Grafiktreiber-Abhängigkeit.
+   - Stelle sicher, dass `cargo fmt --all -- --check` und `cargo clippy --workspace --all-targets -- -D warnings` fehlerfrei durchlaufen.
