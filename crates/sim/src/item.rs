@@ -1,7 +1,9 @@
+use serde::{Deserialize, Serialize};
+
 use std::collections::BTreeMap;
 
 /// A kind of item, defined by the game content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ItemId(pub(crate) u16);
 
 /// A number of items of one kind.
@@ -12,7 +14,7 @@ pub struct ItemStack {
 }
 
 /// Counts items by kind.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Inventory(BTreeMap<ItemId, u32>);
 
 impl Inventory {

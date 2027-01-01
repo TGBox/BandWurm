@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 mod belt;
 mod building;
 mod content;
@@ -14,6 +16,7 @@ mod item;
 mod map;
 mod player;
 mod production;
+mod save;
 
 pub use belt::{BeltItem, Belts, Lane, BELT_SPEED, ITEM_SPACING};
 pub use building::{Building, BuildingId, BuildingKind, Buildings, PlacementError};
@@ -24,6 +27,7 @@ pub use map::{Deposit, Map, Ore};
 pub use player::{Player, PLAYER_HALF_SIZE, PLAYER_SPEED};
 use production::Surroundings;
 pub use production::{Container, Crafter, Drill, Inserter, Production, Status, CHEST_CAPACITY};
+pub use save::LoadError;
 
 /// Simulation steps per second of game time.
 pub const TICKS_PER_SECOND: u32 = 60;
@@ -66,8 +70,9 @@ pub enum Command {
 }
 
 /// The complete state of a running game.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Simulation {
+    #[serde(skip)]
     content: Arc<Content>,
     tick: u64,
     map: Map,
@@ -250,6 +255,11 @@ impl Simulation {
 
     pub fn content(&self) -> &Content {
         &self.content
+    }
+
+    /// The content for another game with the same rules.
+    pub fn shared_content(&self) -> Arc<Content> {
+        self.content.clone()
     }
 
     /// Number of completed ticks.
@@ -748,5 +758,80 @@ mod tests {
             sim.step(&[Command::Mine { tile }, Command::Mine { tile }]);
         }
         assert_eq!(sim.inventory().count(ore), before + 1);
+    }
+
+    fn content() -> Arc<Content> {
+        Arc::new(Content::standard())
+    }
+
+    #[test]
+    fn continuing_a_save_is_the_same_as_playing_on() {
+        let (mut sim, _) = gear_factory();
+        let ore_tile = find_tile(&sim, true);
+        for _ in 0..2_000 {
+            sim.step(&[
+                Command::MovePlayer { x: 1, y: 1 },
+                Command::Mine { tile: ore_tile },
+            ]);
+        }
+        let text = sim.save().expect("the state can be written");
+        let mut loaded = Simulation::load(&text, content()).expect("the save is valid");
+        assert_eq!(loaded, sim);
+        for tick in 0..3_000 {
+            let commands = [Command::Remove {
+                tile: TilePos::new(0, tick / 100 - 18),
+            }];
+            sim.step(&commands);
+            loaded.step(&commands);
+        }
+        assert_eq!(loaded, sim);
+    }
+
+    #[test]
+    fn saves_survive_used_up_ore() {
+        let mut sim = rich_simulation(1);
+        let tile = find_tile(&sim, true);
+        while sim.map().deposit(tile).is_some() {
+            sim.step(&[Command::Mine { tile }]);
+        }
+        let text = sim.save().expect("the state can be written");
+        assert_eq!(Simulation::load(&text, content()), Ok(sim));
+    }
+
+    #[test]
+    fn unusable_saves_are_rejected() {
+        let sim = rich_simulation(1);
+        let text = sim.save().expect("the state can be written");
+        let load = |text: &str| Simulation::load(text, content()).expect_err("invalid save");
+        assert_eq!(load(""), LoadError::NotASave);
+        assert_eq!(load("something else\n"), LoadError::NotASave);
+        assert_eq!(load(&text[..text.len() - 10]), LoadError::Damaged);
+        assert_eq!(
+            load(&text.replacen("seed:1", "seed:2", 1)),
+            LoadError::Damaged
+        );
+        let newer = text.replacen("Spielstand 1 ", "Spielstand 999 ", 1);
+        assert_eq!(load(&newer), LoadError::UnsupportedVersion(999));
+    }
+
+    #[test]
+    fn saves_allow_new_items_but_no_reordered_ones() {
+        let sim = rich_simulation(1);
+        let text = sim.save().expect("the state can be written");
+        let standard = include_str!("../../../assets/data/content.ron");
+        let extra = "(key: \"new\", name: \"Neu\", shape: Lump, color: (0, 0, 0)),\n";
+        let standard = standard.replace("\r\n", "\n");
+        let with_extra_at = |marker: &str| {
+            assert!(standard.contains(marker));
+            let changed = standard.replacen(marker, &format!("{extra}{marker}"), 1);
+            Arc::new(Content::parse(&changed).expect("valid content"))
+        };
+        let at_end = with_extra_at("],\n    recipes:");
+        assert!(Simulation::load(&text, at_end).is_ok());
+        let at_start = with_extra_at("(key: \"iron_ore\", name");
+        assert_eq!(
+            Simulation::load(&text, at_start),
+            Err(LoadError::DifferentContent)
+        );
     }
 }

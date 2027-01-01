@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{ChunkPos, TilePos};
 
@@ -17,7 +17,7 @@ const START_FIELDS: [TilePos; 3] = [
 const START_FIELD_RADIUS: i32 = 6;
 
 /// A raw material that lies in the ground.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 pub enum Ore {
     Iron,
     Copper,
@@ -36,7 +36,8 @@ pub struct Deposit {
 }
 
 /// The ground of the world. Chunks are generated once and depend only on the seed.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[serde(from = "SavedMap")]
 pub struct Map {
     seed: u64,
     chunks: BTreeMap<ChunkPos, Chunk>,
@@ -98,6 +99,58 @@ impl Map {
                 .entry(chunk)
                 .or_insert_with(|| generate_chunk(seed, chunk));
         }
+    }
+}
+
+/// What a save has to remember about the map. Untouched ground is generated again.
+#[derive(Serialize, Deserialize)]
+struct SavedMap {
+    seed: u64,
+    chunks: Vec<ChunkPos>,
+    /// Remaining ore in tiles where some has been mined.
+    mined: Vec<(TilePos, u32)>,
+}
+
+impl Serialize for Map {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut mined = Vec::new();
+        for (&position, chunk) in &self.chunks {
+            let original = generate_chunk(self.seed, position);
+            let pairs = chunk.deposits.iter().zip(&original.deposits);
+            for (tile, (now, before)) in position.tiles().zip(pairs) {
+                if now != before {
+                    mined.push((tile, now.map_or(0, |deposit| deposit.amount)));
+                }
+            }
+        }
+        let saved = SavedMap {
+            seed: self.seed,
+            chunks: self.chunks.keys().copied().collect(),
+            mined,
+        };
+        saved.serialize(serializer)
+    }
+}
+
+impl From<SavedMap> for Map {
+    fn from(saved: SavedMap) -> Self {
+        let mut map = Self::new(saved.seed);
+        for chunk in saved.chunks {
+            map.generate_around(chunk, 0);
+        }
+        for (tile, amount) in saved.mined {
+            let Some(chunk) = map.chunks.get_mut(&tile.chunk()) else {
+                continue;
+            };
+            let slot = &mut chunk.deposits[tile.index_in_chunk()];
+            if amount == 0 {
+                *slot = None;
+                chunk.exhausted += 1;
+            } else if let Some(deposit) = slot {
+                deposit.amount = amount;
+            }
+        }
+        map
     }
 }
 

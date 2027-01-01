@@ -1,12 +1,14 @@
 use std::collections::VecDeque;
 
+use serde::{Deserialize, Serialize};
+
 use super::{BELT_SPEED, ITEM_SPACING};
 use crate::ItemId;
 
 /// The items on one lane of a line, ordered from the exit to the start.
 ///
 /// Positions are distances to the exit in units.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(super) struct LaneItems {
     /// Every item with its distance to the item ahead, or to the exit for the first one.
     items: VecDeque<(i32, ItemId)>,

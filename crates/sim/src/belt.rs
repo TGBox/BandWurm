@@ -8,6 +8,8 @@ mod lane;
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Direction, ItemId, TilePos, UNITS_PER_TILE};
 use lane::LaneItems;
 
@@ -17,7 +19,7 @@ pub const BELT_SPEED: i32 = 8;
 pub const ITEM_SPACING: i32 = UNITS_PER_TILE / 4;
 
 /// One of the two item tracks of a belt, seen in its direction of travel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Lane {
     Left,
     Right,
@@ -42,7 +44,7 @@ pub struct BeltItem {
 }
 
 /// What happens to items at the end of a line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 enum Output {
     Blocked,
     /// The line is a closed circle.
@@ -57,7 +59,7 @@ enum Output {
 }
 
 /// A tile inside a line.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 struct Segment {
     tile: TilePos,
     entry: Direction,
@@ -65,7 +67,7 @@ struct Segment {
 }
 
 /// A maximal chain of belts that pass on both lanes unchanged.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 struct Line {
     /// Ordered from the exit to the start.
     segments: Vec<Segment>,
@@ -77,11 +79,13 @@ struct Line {
 type TileItems = [Vec<(i32, ItemId)>; 2];
 
 /// All belts and the items on them.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Belts {
     directions: BTreeMap<TilePos, Direction>,
     lines: Vec<Line>,
-    /// Line and position within it for every belt.
+    /// Line and position within it for every belt. Follows from `lines`, so saves
+    /// leave it out.
+    #[serde(skip)]
     locations: BTreeMap<TilePos, (usize, usize)>,
     /// Items by tile while the lines are outdated. `None` if the lines are current.
     unsorted: Option<BTreeMap<TilePos, TileItems>>,
@@ -107,6 +111,19 @@ impl Belts {
                     })
             })
         })
+    }
+
+    /// Fills in the data that saves leave out.
+    pub(crate) fn restore_index(&mut self) {
+        self.locations = self
+            .lines
+            .iter()
+            .enumerate()
+            .flat_map(|(line, content)| {
+                let segments = content.segments.iter().enumerate();
+                segments.map(move |(index, segment)| (segment.tile, (line, index)))
+            })
+            .collect();
     }
 
     /// Adds a belt or changes the direction of an existing one.

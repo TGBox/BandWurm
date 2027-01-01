@@ -1,6 +1,6 @@
 # BandWurm
 
-![Version](https://img.shields.io/badge/version-0.7.0-blue?style=flat)
+![Version](https://img.shields.io/badge/version-0.8.0-blue?style=flat)
 
 A factorio inspired factory building game.
 
@@ -19,8 +19,11 @@ Dieses Spiel basiert auf **Bevy Engine (ECS, 2D & 3D)**.
 - **Klick auf einen Gegenstand im Inventar:** In die Hand nehmen, Linksklick legt ihn auf ein Band oder in ein Gebäude
 - **R:** Gewähltes Gebäude drehen, ohne Auswahl das Gebäude unter der Maus
 - **F11:** Vollbildmodus umschalten (Toggle zwischen Fenster- und Vollbildmodus)
-- **ESC:** Auswahl aufheben, ohne Auswahl Spiel beenden
+- **F5 / F9:** Spiel speichern / laden
+- **ESC:** Auswahl aufheben, ohne Auswahl das Menü öffnen (das Spiel steht dabei still)
 - **Entkoppelte Spiellogik:** Die Simulation in `crates/sim` läuft ohne Bevy mit 60 festen Ticks pro Sekunde
+
+Alle fünf Minuten und beim Beenden speichert das Spiel automatisch. Die Spielstände liegen unter Windows in `%APPDATA%\BandWurm`, unter Linux in `~/.local/share/BandWurm`.
 
 ## Schnellstart
 
@@ -87,6 +90,8 @@ BandWurm/
 │   ├── build_menu.rs      # Werkzeug wählen, bauen, drehen & abreißen
 │   ├── building_panel.rs  # Fenster mit Inhalt und Rezept eines Gebäudes
 │   ├── content_loader.rs  # Spielinhalte laden & Fehler erklären
+│   ├── game_menu.rs       # Menü, automatisches Speichern & Hinweise
+│   ├── save_files.rs      # Spielstände sicher schreiben & lesen
 │   ├── item_view.rs       # Gegenstände auf Förderbändern und in Greifern
 │   ├── inventory_view.rs  # Inventar der Spielfigur
 │   ├── ui.rs              # Gemeinsame Bausteine der Oberfläche

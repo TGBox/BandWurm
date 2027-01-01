@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.8.0
+
+- 2027-01-02 (ecd7975): feat: save and restore the complete simulation state
+
 ## SemVer v0.7.0
 
-- 2027-01-02 (a643b2b): feat: add drills, inserters, furnaces, assemblers and chests
+- 2027-01-02 (5a0f726): feat: add drills, inserters, furnaces, assemblers and chests
 
 ## SemVer v0.6.0
 

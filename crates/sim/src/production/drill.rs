@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use super::{deliver, Container, Status, Surroundings, FULL_SPEED};
 use crate::{Building, BuildingId, Map, TilePos};
 
@@ -7,7 +9,7 @@ use crate::{Building, BuildingId, Map, TilePos};
 const WORK_PER_ORE: u32 = 60 * FULL_SPEED;
 
 /// Mines the ore below it and pushes it out in the direction it faces.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Drill {
     progress: u32,
 }

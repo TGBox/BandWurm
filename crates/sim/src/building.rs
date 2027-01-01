@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{Direction, Map, TilePos};
 
 /// Everything the player can build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 pub enum BuildingKind {
     Belt,
     Inserter,
@@ -53,10 +53,10 @@ impl BuildingKind {
 }
 
 /// Identifies a building for its whole lifetime. Ids are never reused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct BuildingId(u32);
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Building {
     pub kind: BuildingKind,
     /// The bottom left tile of the footprint.
@@ -94,9 +94,11 @@ pub enum PlacementError {
 }
 
 /// All buildings in the world, ordered by age.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Buildings {
     by_id: BTreeMap<BuildingId, Building>,
+    /// Follows from `by_id`, so saves leave it out.
+    #[serde(skip)]
     by_tile: BTreeMap<TilePos, BuildingId>,
     next_id: u32,
     revision: u64,
@@ -125,6 +127,18 @@ impl Buildings {
     /// Changes whenever a building is added, rotated or removed.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Fills in the data that saves leave out.
+    pub(crate) fn restore_index(&mut self) {
+        self.by_tile = self
+            .by_id
+            .iter()
+            .flat_map(|(&id, building)| {
+                let tiles = building.kind.footprint(building.origin);
+                tiles.map(move |tile| (tile, id))
+            })
+            .collect();
     }
 
     pub(crate) fn check_placement(

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{BuildingKind, Inventory, ItemId, ItemStack, Ore};
@@ -37,7 +37,7 @@ pub struct ItemDefinition {
     pub fuel_ticks: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RecipeId(pub(crate) u16);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -51,7 +51,7 @@ pub struct Recipe {
 }
 
 /// Everything about the game that is defined by data instead of code.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Content {
     items: Vec<ItemDefinition>,
     recipes: Vec<Recipe>,
@@ -190,6 +190,14 @@ impl Content {
 
     pub fn items(&self) -> impl Iterator<Item = (ItemId, &ItemDefinition)> {
         (0..).map(ItemId).zip(&self.items)
+    }
+
+    pub(crate) fn item_keys(&self) -> impl Iterator<Item = &str> {
+        self.items.iter().map(|item| item.key.as_str())
+    }
+
+    pub(crate) fn recipe_keys(&self) -> impl Iterator<Item = &str> {
+        self.recipes.iter().map(|recipe| recipe.key.as_str())
     }
 
     pub fn item(&self, id: ItemId) -> &ItemDefinition {

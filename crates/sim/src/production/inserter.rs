@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use super::{deliver, Container, Status, Surroundings, FULL_SPEED};
 use crate::{Building, BuildingId, BuildingKind, ItemId};
 
@@ -7,7 +9,7 @@ use crate::{Building, BuildingId, BuildingKind, ItemId};
 const SWING_WORK: u32 = 24 * FULL_SPEED;
 
 /// Moves single items from the tile behind it to the tile in front of it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Inserter {
     held: Option<ItemId>,
     /// Zero when the arm is above the source, `SWING_WORK` above the target.

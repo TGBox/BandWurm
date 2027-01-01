@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use crate::{TilePos, TICKS_PER_SECOND, UNITS_PER_TILE};
 
 /// Half the edge length of the player's square body in units.
@@ -10,7 +12,7 @@ const DIAGONAL_SPEED: i32 = PLAYER_SPEED * 7_071 / 10_000;
 pub const WORLD_LIMIT: i32 = 1_000_000 * UNITS_PER_TILE;
 
 /// The player character, positioned by its center in world units.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Player {
     x: i32,
     y: i32,

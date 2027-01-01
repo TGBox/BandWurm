@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use super::{Status, FULL_SPEED};
 use crate::{BuildingKind, Content, Inventory, ItemId, Recipe, RecipeId};
 
@@ -11,7 +13,7 @@ const MAX_FINISHED_RUNS: u32 = 5;
 const MAX_FUEL: u32 = 5;
 
 /// A building that items can be put into.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Container {
     Chest(Inventory),
     Crafter(Crafter),
@@ -84,7 +86,7 @@ impl Container {
 }
 
 /// A machine that turns items into others.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Crafter {
     kind: BuildingKind,
     recipe: Option<RecipeId>,

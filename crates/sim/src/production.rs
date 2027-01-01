@@ -6,6 +6,8 @@ mod inserter;
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     Belts, Building, BuildingId, BuildingKind, Buildings, Content, Direction, Inventory, ItemId,
     Map, RecipeId, TilePos,
@@ -31,7 +33,7 @@ pub enum Status {
 }
 
 /// The contents and progress of all buildings that are not belts.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Production {
     containers: BTreeMap<BuildingId, Container>,
     drills: BTreeMap<BuildingId, Drill>,
