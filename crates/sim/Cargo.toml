@@ -1,0 +1,8 @@
+[package]
+name = "bandwurm_sim"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic, engine-independent simulation for BandWurm."
+publish = false
+
+[dependencies]

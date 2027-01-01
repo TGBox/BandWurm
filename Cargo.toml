@@ -1,0 +1,23 @@
+[package]
+name = "BandWurm"
+version = "0.2.0"
+edition = "2021"
+description = "A factorio inspired factory building game."
+authors = ["Daniel Rösch <daniel.roesch91@gmail.com>"]
+
+[workspace]
+members = ["crates/sim"]
+
+[dependencies]
+bandwurm_sim = { path = "crates/sim" }
+bevy = "0.20"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
