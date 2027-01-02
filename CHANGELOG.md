@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.14.0
+
+- 2027-01-02 (4bc5a92): feat: play short tones for building, research and winning
+
 ## SemVer v0.13.0
 
-- 2027-01-02 (72417c6): feat: show production statistics of the last minute
+- 2027-01-02 (5c69e6d): feat: show production statistics of the last minute
 
 ## SemVer v0.12.0
 
