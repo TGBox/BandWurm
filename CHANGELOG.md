@@ -2,7 +2,8 @@
 
 ## SemVer v0.10.0
 
-- 2027-01-02 (9a5e24e): feat: add electricity, research and a goal to reach
+- 2027-01-02 (a7c3676): build: optimize release builds and hide the console window
+- 2027-01-02 (9983b83): feat: add electricity, research and a goal to reach
 
 ## SemVer v0.9.0
 
