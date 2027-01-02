@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "BandWurm"
-version = "0.2.0"
+version = "0.14.1"
 dependencies = [
  "bandwurm_sim",
  "bevy",
@@ -440,6 +440,11 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 [[package]]
 name = "bandwurm_sim"
 version = "0.1.0"
+dependencies = [
+ "ron",
+ "serde",
+ "thiserror 2.0.31",
+]
 
 [[package]]
 name = "base64"
