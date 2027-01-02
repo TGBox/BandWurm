@@ -40,18 +40,19 @@ impl Inserter {
         world: &mut Surroundings,
         containers: &mut BTreeMap<BuildingId, Container>,
         building: &Building,
+        speed: u32,
     ) {
         let direction = building.direction;
         let target = building.origin.neighbor(direction);
         if let Some(item) = self.held {
             if self.swing < SWING_WORK {
-                self.swing = (self.swing + FULL_SPEED).min(SWING_WORK);
+                self.swing = (self.swing + speed).min(SWING_WORK);
             } else if deliver(world, containers, target, direction, item) {
                 self.held = None;
             }
         } else if self.swing > 0 {
-            self.swing = self.swing.saturating_sub(FULL_SPEED);
-        } else {
+            self.swing = self.swing.saturating_sub(speed);
+        } else if speed > 0 {
             self.held = take_wanted_item(world, containers, building);
         }
     }
@@ -67,7 +68,7 @@ fn take_wanted_item(
     let target_tile = building.origin.neighbor(building.direction);
     let (source_id, source) = world.buildings.with_id_at(source_tile)?;
     let (target_id, target) = world.buildings.with_id_at(target_tile)?;
-    let content = world.content;
+    let (content, research) = (world.content, &*world.research);
 
     // Source and target are different buildings. Taking the source out of the
     // collection for a moment allows changing it while looking at the target.
@@ -75,7 +76,7 @@ fn take_wanted_item(
     let target_container = containers.get(&target_id);
     let wanted = |item: ItemId| {
         target.kind == BuildingKind::Belt
-            || target_container.is_some_and(|container| container.accepts(content, item))
+            || target_container.is_some_and(|container| container.accepts(content, research, item))
     };
     let taken = if source.kind == BuildingKind::Belt {
         world.belts.take(source_tile, wanted)

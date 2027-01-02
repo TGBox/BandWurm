@@ -12,7 +12,7 @@ use crate::{Content, Simulation};
 
 const MARKER: &str = "BandWurm-Spielstand";
 /// Increases whenever older saves can no longer be read.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// Why a save cannot be loaded.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -23,7 +23,7 @@ pub enum LoadError {
     UnsupportedVersion(u32),
     #[error("the save is damaged")]
     Damaged,
-    #[error("the save belongs to different items or recipes")]
+    #[error("the save belongs to different items, recipes or technologies")]
     DifferentContent,
 }
 
@@ -32,6 +32,7 @@ pub enum LoadError {
 struct Keys {
     items: Vec<String>,
     recipes: Vec<String>,
+    technologies: Vec<String>,
 }
 
 impl Keys {
@@ -39,12 +40,15 @@ impl Keys {
         Self {
             items: content.item_keys().map(str::to_owned).collect(),
             recipes: content.recipe_keys().map(str::to_owned).collect(),
+            technologies: content.technology_keys().map(str::to_owned).collect(),
         }
     }
 
     /// New entries may follow the known ones, but nothing may have moved.
     fn still_valid_in(&self, current: &Self) -> bool {
-        current.items.starts_with(&self.items) && current.recipes.starts_with(&self.recipes)
+        current.items.starts_with(&self.items)
+            && current.recipes.starts_with(&self.recipes)
+            && current.technologies.starts_with(&self.technologies)
     }
 }
 

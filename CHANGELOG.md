@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.10.0
+
+- 2027-01-02 (9a5e24e): feat: add electricity, research and a goal to reach
+
 ## SemVer v0.9.0
 
-- 2027-01-02 (c66ac9f): feat: add game menu with save files and autosave
+- 2027-01-02 (5d35918): feat: add game menu with save files and autosave
 
 ## SemVer v0.8.0
 

@@ -86,7 +86,7 @@ fn explain(error: LoadError) -> String {
         }
         LoadError::Damaged => "Der Spielstand ist beschädigt.".into(),
         LoadError::DifferentContent => {
-            "Der Spielstand passt nicht zu den aktuellen Gegenständen und Rezepten.".into()
+            "Der Spielstand passt nicht zu den aktuellen Spielinhalten.".into()
         }
     }
 }

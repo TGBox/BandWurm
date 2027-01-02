@@ -2,7 +2,9 @@
 
 mod container;
 mod drill;
+mod generator;
 mod inserter;
+mod lab;
 
 use std::collections::BTreeMap;
 
@@ -10,11 +12,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Belts, Building, BuildingId, BuildingKind, Buildings, Content, Direction, Inventory, ItemId,
-    Map, RecipeId, TilePos,
+    Map, Power, RecipeId, Research, Statistics, TilePos,
 };
 pub use container::{Container, Crafter, CHEST_CAPACITY};
 pub use drill::Drill;
+pub use generator::Generator;
 pub use inserter::Inserter;
+pub use lab::Lab;
 
 /// Work that a machine does per tick when nothing slows it down.
 pub(crate) const FULL_SPEED: u32 = 1_000;
@@ -30,6 +34,11 @@ pub enum Status {
     NoFuel,
     OutputFull,
     OreExhausted,
+    NoResearch,
+    /// Not connected to a generator that runs.
+    NoPower,
+    /// Runs slower than it could.
+    LowPower,
 }
 
 /// The contents and progress of all buildings that are not belts.
@@ -46,6 +55,9 @@ pub(crate) struct Surroundings<'a> {
     pub buildings: &'a Buildings,
     pub belts: &'a mut Belts,
     pub map: &'a mut Map,
+    pub power: &'a mut Power,
+    pub research: &'a mut Research,
+    pub statistics: &'a mut Statistics,
 }
 
 impl Production {
@@ -57,26 +69,34 @@ impl Production {
         self.inserters.get(&id)
     }
 
-    /// What a building is doing, or `None` for belts.
-    pub fn status(
+    /// What a building is doing, or `None` for buildings that never work.
+    pub(crate) fn status(
         &self,
         content: &Content,
         map: &Map,
+        power: &Power,
+        research: &Research,
         id: BuildingId,
         building: &Building,
     ) -> Option<Status> {
-        if let Some(container) = self.containers.get(&id) {
-            container.status(content)
+        let status = if let Some(container) = self.containers.get(&id) {
+            container.status(content, research)?
         } else if let Some(drill) = self.drills.get(&id) {
-            Some(drill.status(map, building))
+            drill.status(map, building)
         } else {
-            self.inserters.get(&id).map(Inserter::status)
-        }
+            self.inserters.get(&id)?.status()
+        };
+        let needs_power = building.kind.power_demand() > 0;
+        Some(match power.speed(id) {
+            0 if needs_power => Status::NoPower,
+            1..FULL_SPEED if needs_power && status == Status::Working => Status::LowPower,
+            _ => status,
+        })
     }
 
     pub(crate) fn add(&mut self, id: BuildingId, kind: BuildingKind) {
         match kind {
-            BuildingKind::Belt => {}
+            BuildingKind::Belt | BuildingKind::Pole => {}
             BuildingKind::Drill => {
                 self.drills.insert(id, Drill::default());
             }
@@ -91,14 +111,26 @@ impl Production {
                 self.containers
                     .insert(id, Container::Crafter(Crafter::new(kind)));
             }
+            BuildingKind::Generator => {
+                self.containers
+                    .insert(id, Container::Generator(Generator::default()));
+            }
+            BuildingKind::Lab => {
+                self.containers.insert(id, Container::Lab(Lab::default()));
+            }
         }
     }
 
     /// Removes a building and returns the items it held.
-    pub(crate) fn remove(&mut self, content: &Content, id: BuildingId) -> Inventory {
+    pub(crate) fn remove(
+        &mut self,
+        content: &Content,
+        research: &mut Research,
+        id: BuildingId,
+    ) -> Inventory {
         self.drills.remove(&id);
         if let Some(container) = self.containers.remove(&id) {
-            return container.into_items(content);
+            return container.into_items(content, research);
         }
         let held = self.inserters.remove(&id).and_then(|hand| hand.held());
         let mut items = Inventory::default();
@@ -109,10 +141,16 @@ impl Production {
     }
 
     /// Puts an item into a building. Returns whether it was accepted.
-    pub(crate) fn put(&mut self, content: &Content, id: BuildingId, item: ItemId) -> bool {
+    pub(crate) fn put(
+        &mut self,
+        content: &Content,
+        research: &Research,
+        id: BuildingId,
+        item: ItemId,
+    ) -> bool {
         self.containers
             .get_mut(&id)
-            .is_some_and(|container| container.put(content, item))
+            .is_some_and(|container| container.put(content, research, item))
     }
 
     /// Takes everything out of a building that an inserter could take.
@@ -138,19 +176,81 @@ impl Production {
 
     /// Lets all buildings work for one tick.
     pub(crate) fn advance(&mut self, mut world: Surroundings) {
+        self.distribute_power(&mut world);
         for (id, drill) in &mut self.drills {
             if let Some(building) = world.buildings.get(*id) {
-                drill.advance(&mut world, &mut self.containers, building);
+                let speed = world.power.speed(*id);
+                drill.advance(&mut world, &mut self.containers, building, speed);
             }
         }
         for (id, inserter) in &mut self.inserters {
             if let Some(building) = world.buildings.get(*id) {
-                inserter.advance(&mut world, &mut self.containers, building);
+                let speed = world.power.speed(*id);
+                inserter.advance(&mut world, &mut self.containers, building, speed);
             }
         }
-        for container in self.containers.values_mut() {
-            container.advance(world.content);
+        for (id, container) in &mut self.containers {
+            let speed = world.power.speed(*id);
+            match container {
+                Container::Crafter(crafter) => {
+                    crafter.advance(world.content, world.statistics, speed);
+                }
+                Container::Lab(lab) => lab.advance(world.content, world.research, speed),
+                Container::Chest(_) | Container::Generator(_) => {}
+            }
         }
+    }
+
+    /// Compares supply and demand of every network and burns the fuel for it.
+    fn distribute_power(&mut self, world: &mut Surroundings) {
+        for network in world.power.networks_mut() {
+            *network = Default::default();
+        }
+        for (id, building) in world.buildings.iter() {
+            let Some(index) = world.power.network_index(id) else {
+                continue;
+            };
+            let available = match self.containers.get_mut(&id) {
+                Some(Container::Generator(generator)) => generator.prepare(world.content),
+                _ => 0,
+            };
+            let demand = if self.wants_to_work(world, id, building) {
+                building.kind.power_demand()
+            } else {
+                0
+            };
+            let network = &mut world.power.networks_mut()[index];
+            network.available += available;
+            network.demand += demand;
+        }
+
+        // Generators share the load in order of age.
+        let mut open_demand: Vec<u32> = world
+            .power
+            .networks_mut()
+            .iter()
+            .map(|network| network.delivered())
+            .collect();
+        for (id, container) in &mut self.containers {
+            if let (Container::Generator(generator), Some(index)) =
+                (container, world.power.network_index(*id))
+            {
+                let share = open_demand[index].min(generator.prepare(world.content));
+                generator.consume(share);
+                open_demand[index] -= share;
+            }
+        }
+    }
+
+    fn wants_to_work(&self, world: &Surroundings, id: BuildingId, building: &Building) -> bool {
+        let status = if let Some(container) = self.containers.get(&id) {
+            container.status(world.content, world.research)
+        } else if let Some(drill) = self.drills.get(&id) {
+            Some(drill.status(world.map, building))
+        } else {
+            self.inserters.get(&id).map(Inserter::status)
+        };
+        status == Some(Status::Working)
     }
 }
 
@@ -171,5 +271,5 @@ fn deliver(
     }
     containers
         .get_mut(&id)
-        .is_some_and(|container| container.put(world.content, item))
+        .is_some_and(|container| container.put(world.content, world.research, item))
 }

@@ -42,6 +42,9 @@ pub fn status_text(status: Status) -> &'static str {
         Status::NoFuel => "Brennstoff fehlt",
         Status::OutputFull => "Ausgang ist voll",
         Status::OreExhausted => "Erz ist aufgebraucht",
+        Status::NoResearch => "Keine Forschung gewählt (T)",
+        Status::NoPower => "Kein Strom",
+        Status::LowPower => "Arbeitet langsam, zu wenig Strom",
     }
 }
 
@@ -74,7 +77,7 @@ fn rebuild_panel(
     art: Res<Art>,
     mut open: ResMut<OpenBuilding>,
     panels: Query<Entity, With<Panel>>,
-    mut shown: Local<(u32, Option<BuildingId>)>,
+    mut shown: Local<(u32, usize, Option<BuildingId>)>,
 ) {
     let simulation = active.get();
     if shown.0 != active.generation() {
@@ -86,7 +89,12 @@ fn rebuild_panel(
     if building.is_none() && open.0.is_some() {
         open.0 = None;
     }
-    let current = (active.generation(), building.map(|(id, _)| id));
+    // Finished research can add recipes.
+    let current = (
+        active.generation(),
+        simulation.research().completed_count(),
+        building.map(|(id, _)| id),
+    );
     if *shown == current {
         return;
     }
@@ -122,7 +130,10 @@ fn spawn_panel(commands: &mut Commands, simulation: &Simulation, art: &Art, kind
             panel.spawn((DetailText, label("", 14.0)));
             if kind == BuildingKind::Assembler {
                 panel.spawn(label("Rezept", 16.0));
-                for (id, recipe) in content.recipes_for(kind) {
+                let unlocked = content
+                    .recipes_for(kind)
+                    .filter(|(id, _)| simulation.research().is_recipe_unlocked(content, *id));
+                for (id, recipe) in unlocked {
                     panel
                         .spawn(button(ButtonAction::SetRecipe(id)))
                         .with_children(|row| {
@@ -133,7 +144,10 @@ fn spawn_panel(commands: &mut Commands, simulation: &Simulation, art: &Art, kind
                         });
                 }
             }
-            if !matches!(kind, BuildingKind::Drill | BuildingKind::Inserter) {
+            if matches!(
+                kind,
+                BuildingKind::Chest | BuildingKind::Furnace | BuildingKind::Assembler
+            ) {
                 panel
                     .spawn(button(ButtonAction::CollectFromOpenBuilding))
                     .with_child(label("Fertiges nehmen (F)", 14.0));
@@ -192,11 +206,14 @@ fn details_of(simulation: &Simulation, tile: TilePos) -> String {
     if let Some(status) = simulation.status(tile) {
         lines.push(status_text(status).to_owned());
     }
-    let container = simulation
-        .buildings()
-        .with_id_at(tile)
-        .and_then(|(id, _)| simulation.production().container(id));
-    match container {
+    let id = simulation.buildings().with_id_at(tile).map(|(id, _)| id);
+    if let Some(network) = id.and_then(|id| simulation.power().network(id)) {
+        lines.push(format!(
+            "Stromnetz: {} kW benötigt, {} kW verfügbar",
+            network.demand, network.available
+        ));
+    }
+    match id.and_then(|id| simulation.production().container(id)) {
         Some(Container::Chest(items)) => {
             lines.push(format!("Inhalt: {}", list_items(simulation, items)));
         }
@@ -217,6 +234,15 @@ fn details_of(simulation: &Simulation, tile: TilePos) -> String {
                 "Fertig: {}",
                 list_items(simulation, crafter.outputs())
             ));
+        }
+        Some(Container::Generator(generator)) => {
+            lines.push(format!(
+                "Brennstoff: {}",
+                list_items(simulation, generator.fuel())
+            ));
+        }
+        Some(Container::Lab(lab)) => {
+            lines.push(format!("Pakete: {}", list_items(simulation, lab.packs())));
         }
         None => {}
     }

@@ -14,24 +14,30 @@ pub enum BuildingKind {
     Furnace,
     Assembler,
     Chest,
+    Pole,
+    Generator,
+    Lab,
 }
 
 impl BuildingKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Belt,
         Self::Inserter,
         Self::Drill,
         Self::Furnace,
         Self::Assembler,
         Self::Chest,
+        Self::Pole,
+        Self::Generator,
+        Self::Lab,
     ];
 
     /// Edge length of the square footprint in tiles.
     pub fn size(self) -> i32 {
         match self {
-            Self::Belt | Self::Inserter | Self::Chest => 1,
-            Self::Drill | Self::Furnace => 2,
-            Self::Assembler => 3,
+            Self::Belt | Self::Inserter | Self::Chest | Self::Pole => 1,
+            Self::Drill | Self::Furnace | Self::Generator => 2,
+            Self::Assembler | Self::Lab => 3,
         }
     }
 
@@ -91,6 +97,8 @@ pub enum PlacementError {
     NoOre,
     #[error("the player does not carry the required items")]
     TooExpensive,
+    #[error("the building has not been researched yet")]
+    NotResearched,
 }
 
 /// All buildings in the world, ordered by age.

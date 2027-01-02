@@ -30,9 +30,10 @@ impl Drill {
         world: &mut Surroundings,
         containers: &mut BTreeMap<BuildingId, Container>,
         building: &Building,
+        speed: u32,
     ) {
         if self.progress < WORK_PER_ORE {
-            self.progress += FULL_SPEED;
+            self.progress += speed;
             return;
         }
         let Some((tile, output)) = richest_tile(world.map, building).zip(building.output_tile())
@@ -45,6 +46,7 @@ impl Drill {
         let item = world.content.ore_item(deposit.ore);
         if deliver(world, containers, output, building.direction, item) {
             world.map.mine(tile);
+            world.statistics.record_production(item, 1);
             self.progress = 0;
         }
     }

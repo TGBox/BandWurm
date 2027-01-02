@@ -1,12 +1,15 @@
 //! Lets the player choose a tool and use it in the world.
 
-use bandwurm_sim::{BuildingKind, Command, Direction, ItemId, PlacementError, Simulation, TilePos};
+use bandwurm_sim::{
+    BuildingKind, Command, Direction, ItemId, PlacementError, Simulation, TilePos,
+    POLE_SUPPLY_RADIUS,
+};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::building_panel::{status_text, OpenBuilding};
 use crate::content_loader::building_name;
-use crate::simulation::{tile_at, tile_corner, ActiveSimulation, CommandQueue};
+use crate::simulation::{tile_at, tile_corner, ActiveSimulation, CommandQueue, TILE_SIZE};
 use crate::ui::{button, label, set_text, Active, ButtonAction, ButtonPressed, PointerOverUi};
 use crate::world_view::{building_extent, insert_building_art, Art};
 
@@ -18,6 +21,9 @@ const SELECTION_KEYS: [KeyCode; BuildingKind::ALL.len()] = [
     KeyCode::Digit4,
     KeyCode::Digit5,
     KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
 ];
 
 pub struct BuildMenuPlugin;
@@ -91,6 +97,7 @@ fn explain(error: PlacementError, kind: BuildingKind, simulation: &Simulation) -
         PlacementError::Unexplored => "Dieses Gebiet ist noch nicht erkundet.".into(),
         PlacementError::Occupied => "Hier steht schon ein Gebäude.".into(),
         PlacementError::NoOre => "Ein Bohrer braucht Erz unter sich.".into(),
+        PlacementError::NotResearched => "Dieses Gebäude musst du erst erforschen.".into(),
         PlacementError::TooExpensive => {
             format!("Dir fehlt Material. Nötig: {}", cost_text(simulation, kind))
         }
@@ -276,6 +283,7 @@ fn draw_ghost(
     active: Res<ActiveSimulation>,
     art: Res<Art>,
     ghosts: Query<Entity, With<Ghost>>,
+    mut gizmos: Gizmos,
 ) {
     for ghost in &ghosts {
         commands.entity(ghost).despawn();
@@ -290,6 +298,11 @@ fn draw_ghost(
         Color::srgba(1.0, 0.35, 0.35, 0.6)
     };
     let position = tile_corner(origin) + building_extent(kind) / 2.0;
+    if kind == BuildingKind::Pole {
+        // The area in which the pole supplies buildings.
+        let size = Vec2::splat((2 * POLE_SUPPLY_RADIUS + 1) as f32 * TILE_SIZE);
+        gizmos.rect_2d(position, size, color);
+    }
     let mut ghost = commands.spawn((
         Ghost,
         Transform::from_translation(position.extend(GHOST_LAYER)),

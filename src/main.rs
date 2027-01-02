@@ -5,6 +5,7 @@ mod game_menu;
 mod inventory_view;
 mod item_view;
 mod placeholder_art;
+mod research_view;
 mod save_files;
 mod simulation;
 mod ui;
@@ -20,6 +21,7 @@ use building_panel::BuildingPanelPlugin;
 use game_menu::GameMenuPlugin;
 use inventory_view::InventoryViewPlugin;
 use item_view::ItemViewPlugin;
+use research_view::ResearchViewPlugin;
 use simulation::{new_seed, ActiveSimulation, SimulationPlugin};
 use ui::UiPlugin;
 use world_view::WorldViewPlugin;
@@ -29,8 +31,8 @@ const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
 const CONTROLS_HINT: &str =
     "WASD / Pfeiltasten: Bewegen | Mausrad: Zoom | F11: Vollbild | ESC: Menü
-1-6: Gebäude wählen | Linksklick: Bauen, ablegen, öffnen | R: Drehen
-Rechtsklick: Abreißen, Erz abbauen | F: Fertiges nehmen";
+1-9: Gebäude wählen | Linksklick: Bauen, ablegen, öffnen | R: Drehen
+Rechtsklick: Abreißen, Erz abbauen | F: Fertiges nehmen | T: Forschung";
 
 fn main() {
     let mut app = App::new();
@@ -64,6 +66,7 @@ fn add_game(app: &mut App, content: Content) {
         BuildingPanelPlugin,
         InventoryViewPlugin,
         GameMenuPlugin,
+        ResearchViewPlugin,
     ))
     .add_systems(Startup, spawn_help)
     .add_systems(Update, show_seed);

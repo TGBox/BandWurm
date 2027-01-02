@@ -36,6 +36,7 @@ impl Plugin for WorldViewPlugin {
                     draw_ground,
                     redraw_mined_ground,
                     (draw_buildings, update_status_lights).chain(),
+                    draw_wires,
                     (move_player_and_camera, zoom_camera).chain(),
                 ),
             );
@@ -123,6 +124,9 @@ fn building_color(kind: BuildingKind) -> Color {
         BuildingKind::Furnace => Color::srgb_u8(190, 110, 90),
         BuildingKind::Assembler => Color::srgb_u8(110, 130, 190),
         BuildingKind::Chest => Color::srgb_u8(150, 115, 80),
+        BuildingKind::Pole => Color::srgb_u8(165, 125, 85),
+        BuildingKind::Generator => Color::srgb_u8(200, 95, 60),
+        BuildingKind::Lab => Color::srgb_u8(150, 110, 200),
     }
 }
 
@@ -247,6 +251,13 @@ fn draw_buildings(
     }
 }
 
+fn draw_wires(active: Res<ActiveSimulation>, mut gizmos: Gizmos) {
+    let center = |tile| tile_corner(tile) + TILE_SIZE / 2.0;
+    for &(from, to) in active.get().power().wires() {
+        gizmos.line_2d(center(from), center(to), Color::srgb_u8(215, 150, 90));
+    }
+}
+
 /// Green while working, yellow while waiting, red if the player has to act.
 fn update_status_lights(
     active: Res<ActiveSimulation>,
@@ -255,9 +266,13 @@ fn update_status_lights(
     for (light, mut sprite) in &mut lights {
         let color = match active.get().status(light.0) {
             Some(Status::Working) => Color::srgb(0.3, 1.0, 0.4),
-            Some(Status::Waiting | Status::MissingItems | Status::OutputFull) => {
-                Color::srgb(1.0, 0.85, 0.3)
-            }
+            Some(
+                Status::Waiting
+                | Status::MissingItems
+                | Status::OutputFull
+                | Status::NoResearch
+                | Status::LowPower,
+            ) => Color::srgb(1.0, 0.85, 0.3),
             _ => Color::srgb(1.0, 0.25, 0.2),
         };
         if sprite.color != color {
@@ -281,7 +296,11 @@ pub fn insert_building_art(
 ) {
     entity.insert(Sprite {
         image: art.plate.clone(),
-        custom_size: Some(building_extent(kind)),
+        custom_size: Some(if kind == BuildingKind::Pole {
+            Vec2::splat(TILE_SIZE * 0.4)
+        } else {
+            building_extent(kind)
+        }),
         color,
         ..default()
     });

@@ -15,19 +15,29 @@ mod grid;
 mod item;
 mod map;
 mod player;
+mod power;
 mod production;
+mod research;
 mod save;
+mod statistics;
 
 pub use belt::{BeltItem, Belts, Lane, BELT_SPEED, ITEM_SPACING};
 pub use building::{Building, BuildingId, BuildingKind, Buildings, PlacementError};
-pub use content::{Content, ContentError, ItemDefinition, ItemShape, Recipe, RecipeId};
+pub use content::{
+    Content, ContentError, ItemDefinition, ItemShape, Recipe, RecipeId, Technology, TechnologyId,
+};
 pub use grid::{ChunkPos, Direction, TilePos, CHUNK_SIZE};
 pub use item::{Inventory, ItemId, ItemStack};
 pub use map::{Deposit, Map, Ore};
 pub use player::{Player, PLAYER_HALF_SIZE, PLAYER_SPEED};
+pub use power::{Network, Power, GENERATOR_POWER, POLE_REACH, POLE_SUPPLY_RADIUS};
 use production::Surroundings;
-pub use production::{Container, Crafter, Drill, Inserter, Production, Status, CHEST_CAPACITY};
+pub use production::{
+    Container, Crafter, Drill, Generator, Inserter, Lab, Production, Status, CHEST_CAPACITY,
+};
+pub use research::Research;
 pub use save::LoadError;
+pub use statistics::Statistics;
 
 /// Simulation steps per second of game time.
 pub const TICKS_PER_SECOND: u32 = 60;
@@ -67,6 +77,8 @@ pub enum Command {
     },
     /// Mines ore by hand for one tick.
     Mine { tile: TilePos },
+    /// Lets the labs work on a technology.
+    Research { technology: TechnologyId },
 }
 
 /// The complete state of a running game.
@@ -79,6 +91,11 @@ pub struct Simulation {
     buildings: Buildings,
     belts: Belts,
     production: Production,
+    power: Power,
+    research: Research,
+    statistics: Statistics,
+    /// Tick in which the goal of the game was reached.
+    won_at: Option<u64>,
     player: Player,
     inventory: Inventory,
     /// Ticks spent on the current piece of ore when mining by hand.
@@ -104,6 +121,10 @@ impl Simulation {
             buildings: Buildings::default(),
             belts: Belts::default(),
             production: Production::default(),
+            power: Power::default(),
+            research: Research::default(),
+            statistics: Statistics::default(),
+            won_at: None,
             player,
             inventory,
             hand_mining: 0,
@@ -123,14 +144,21 @@ impl Simulation {
         if let Some(tile) = mined_tile {
             self.mine_by_hand(tile);
         }
+        self.power.update_connections(&self.buildings);
         self.belts.advance();
         self.production.advance(Surroundings {
             content: &self.content,
             buildings: &self.buildings,
             belts: &mut self.belts,
             map: &mut self.map,
+            power: &mut self.power,
+            research: &mut self.research,
+            statistics: &mut self.statistics,
         });
         self.tick += 1;
+        if self.won_at.is_none() && self.is_goal_reached() {
+            self.won_at = Some(self.tick);
+        }
     }
 
     fn apply(&mut self, command: Command) {
@@ -170,7 +198,9 @@ impl Simulation {
             }
             Command::Remove { tile } => {
                 if let Some((id, building)) = self.buildings.remove(tile) {
-                    let contents = self.production.remove(&self.content, id);
+                    let contents = self
+                        .production
+                        .remove(&self.content, &mut self.research, id);
                     self.inventory.absorb(contents);
                     for stack in self.content.building_cost(building.kind) {
                         self.inventory.add(stack.item, stack.count);
@@ -196,11 +226,15 @@ impl Simulation {
                 }
             }
             Command::SetRecipe { tile, recipe } => {
-                if let Some((id, _)) = self.buildings.with_id_at(tile) {
+                let is_allowed = recipe
+                    .is_none_or(|recipe| self.research.is_recipe_unlocked(&self.content, recipe));
+                let building = self.buildings.with_id_at(tile);
+                if let Some((id, _)) = building.filter(|_| is_allowed) {
                     let unused = self.production.set_recipe(&self.content, id, recipe);
                     self.inventory.absorb(unused);
                 }
             }
+            Command::Research { technology } => self.research.select(&self.content, technology),
             // Handled by `step`, which counts it once per tick.
             Command::Mine { .. } => {}
         }
@@ -212,7 +246,7 @@ impl Simulation {
             Some((_, building)) if building.kind == BuildingKind::Belt => {
                 self.belts.place(tile, item)
             }
-            Some((id, _)) => self.production.put(&self.content, id, item),
+            Some((id, _)) => self.production.put(&self.content, &self.research, id, item),
             None => false,
         }
     }
@@ -233,8 +267,14 @@ impl Simulation {
     /// What the building on a tile is doing, or `None` if it never works.
     pub fn status(&self, tile: TilePos) -> Option<Status> {
         let (id, building) = self.buildings.with_id_at(tile)?;
-        self.production
-            .status(&self.content, &self.map, id, building)
+        self.production.status(
+            &self.content,
+            &self.map,
+            &self.power,
+            &self.research,
+            id,
+            building,
+        )
     }
 
     /// Checks whether a building fits with its bottom left corner at `origin`.
@@ -243,6 +283,9 @@ impl Simulation {
         kind: BuildingKind,
         origin: TilePos,
     ) -> Result<(), PlacementError> {
+        if !self.research.is_building_unlocked(&self.content, kind) {
+            return Err(PlacementError::NotResearched);
+        }
         self.buildings.check_placement(&self.map, kind, origin)?;
         if !self
             .inventory
@@ -277,6 +320,29 @@ impl Simulation {
 
     pub fn belts(&self) -> &Belts {
         &self.belts
+    }
+
+    fn is_goal_reached(&self) -> bool {
+        self.content
+            .goal()
+            .is_some_and(|goal| self.statistics.produced(goal.item) >= goal.count)
+    }
+
+    /// Tick in which the goal of the game was reached.
+    pub fn won_at(&self) -> Option<u64> {
+        self.won_at
+    }
+
+    pub fn power(&self) -> &Power {
+        &self.power
+    }
+
+    pub fn research(&self) -> &Research {
+        &self.research
+    }
+
+    pub fn statistics(&self) -> &Statistics {
+        &self.statistics
     }
 
     pub fn production(&self) -> &Production {
@@ -592,9 +658,24 @@ mod tests {
             .map(|(id, _)| id)
     }
 
+    /// A pole at `x`/`y` with a full generator to the left of it.
+    fn power_supply(sim: &Simulation, x: i32, y: i32) -> Vec<Command> {
+        let coal = item(sim, "coal");
+        let mut commands = vec![
+            place(BuildingKind::Pole, x, y, Direction::North),
+            place(BuildingKind::Generator, x - 2, y, Direction::North),
+        ];
+        let fuel = Command::PlaceItem {
+            tile: TilePos::new(x - 2, y),
+            item: coal,
+        };
+        commands.extend([fuel; 5]);
+        commands
+    }
+
     /// Ore to plate to gear, with coal arriving on a belt of its own. Ends in a chest.
     fn gear_factory() -> (Simulation, TilePos) {
-        use BuildingKind::{Assembler, Belt, Chest, Drill, Furnace, Inserter};
+        use BuildingKind::{Assembler, Belt, Chest, Drill, Furnace, Generator, Inserter, Pole};
         use Direction::{East, North, South};
         // On this map iron lies to the south of the start and coal to the west.
         let mut sim = rich_simulation(1);
@@ -609,6 +690,21 @@ mod tests {
             place(Inserter, 8, -3, East),
             place(Chest, 9, -3, North),
         ];
+        // The generator takes its fuel from the coal belt.
+        commands.push(place(Generator, -5, 2, North));
+        commands.push(place(Inserter, -5, 1, North));
+        let poles = [
+            (3, 1),
+            (4, -5),
+            (8, -5),
+            (-3, 1),
+            (-10, 1),
+            (-16, 2),
+            (-15, 8),
+            (2, -11),
+            (2, -17),
+        ];
+        commands.extend(poles.map(|(x, y)| place(Pole, x, y, North)));
         commands.extend((-18..=-2).map(|y| place(Belt, 0, y, North)));
         commands.extend((1..=7).map(|y| place(Belt, -17, y, South)));
         commands.extend((-17..=2).map(|x| place(Belt, x, 0, East)));
@@ -617,6 +713,11 @@ mod tests {
             recipe: recipe(&sim, Assembler, "gear"),
         });
         let expected = commands.len() - 1;
+        let coal = item(&sim, "coal");
+        commands.push(Command::PlaceItem {
+            tile: TilePos::new(-5, 2),
+            item: coal,
+        });
         sim.step(&commands);
         assert_eq!(sim.buildings().iter().count(), expected);
         (sim, TilePos::new(9, -3))
@@ -683,10 +784,12 @@ mod tests {
     #[test]
     fn removing_a_machine_in_the_middle_of_a_run_returns_everything() {
         let mut sim = rich_simulation(1);
-        let before = sim.inventory().clone();
         let tile = CHEST_TILE;
         let plate = item(&sim, "iron_plate");
         let gear = recipe(&sim, BuildingKind::Assembler, "gear");
+        let supply = power_supply(&sim, 1, 3);
+        sim.step(&supply);
+        let before_building = sim.inventory().clone();
         sim.step(&[
             build(BuildingKind::Assembler, tile),
             Command::SetRecipe { tile, recipe: gear },
@@ -697,7 +800,7 @@ mod tests {
         run(&mut sim, 5);
         assert_eq!(sim.status(tile), Some(Status::Working));
         sim.step(&[Command::Remove { tile }]);
-        assert_eq!(*sim.inventory(), before);
+        assert_eq!(*sim.inventory(), before_building);
     }
 
     #[test]
@@ -727,6 +830,7 @@ mod tests {
             place(BuildingKind::Inserter, 1, 0, Direction::East),
             place(BuildingKind::Chest, 2, 0, Direction::North),
         ];
+        commands.extend(power_supply(&sim, 1, 2));
         let fill = |tile| (0..CHEST_CAPACITY).map(move |_| Command::PlaceItem { tile, item: coal });
         commands.extend(fill(source));
         commands.extend(fill(target));
@@ -810,7 +914,8 @@ mod tests {
             load(&text.replacen("seed:1", "seed:2", 1)),
             LoadError::Damaged
         );
-        let newer = text.replacen("Spielstand 1 ", "Spielstand 999 ", 1);
+        let (_, body) = text.split_once('\n').expect("a header");
+        let newer = format!("BandWurm-Spielstand 999 0\n{body}");
         assert_eq!(load(&newer), LoadError::UnsupportedVersion(999));
     }
 
@@ -833,5 +938,111 @@ mod tests {
             Simulation::load(&text, at_start),
             Err(LoadError::DifferentContent)
         );
+    }
+
+    fn assembler_with_plates(sim: &Simulation, x: i32, y: i32) -> Vec<Command> {
+        let tile = TilePos::new(x, y);
+        let plate = item(sim, "iron_plate");
+        let mut commands = vec![
+            place(BuildingKind::Assembler, x, y, Direction::North),
+            Command::SetRecipe {
+                tile,
+                recipe: recipe(sim, BuildingKind::Assembler, "gear"),
+            },
+        ];
+        commands.extend([Command::PlaceItem { tile, item: plate }; 4]);
+        commands
+    }
+
+    #[test]
+    fn machines_need_a_connection_to_a_running_generator() {
+        let mut sim = rich_simulation(1);
+        let tile = TilePos::new(5, 0);
+        sim.step(&assembler_with_plates(&sim, 5, 0));
+        run(&mut sim, 10);
+        assert_eq!(sim.status(tile), Some(Status::NoPower));
+        // The generator at the first pole is too far away without the second one.
+        sim.step(&power_supply(&sim, -3, 0));
+        run(&mut sim, 10);
+        assert_eq!(sim.status(tile), Some(Status::NoPower));
+        sim.step(&[place(BuildingKind::Pole, 3, 0, Direction::North)]);
+        run(&mut sim, 10);
+        assert_eq!(sim.status(tile), Some(Status::Working));
+        sim.step(&[Command::Remove {
+            tile: TilePos::new(-3, 0),
+        }]);
+        run(&mut sim, 1);
+        assert_eq!(sim.status(tile), Some(Status::NoPower));
+    }
+
+    #[test]
+    fn overloaded_networks_slow_all_machines_down() {
+        let mut sim = rich_simulation(1);
+        let mut commands = power_supply(&sim, 0, 0);
+        // 16 assemblers need 1200 kW, a generator delivers 900 kW.
+        for row in 0..4 {
+            commands.push(place(BuildingKind::Pole, 0, 5 + row * 5, Direction::North));
+            for column in [-9, -5, 1, 5] {
+                commands.extend(assembler_with_plates(&sim, column, 4 + row * 5));
+            }
+            for x in [-5, 5] {
+                let pole = place(BuildingKind::Pole, x, 7 + row * 5, Direction::North);
+                commands.push(pole);
+            }
+        }
+        sim.step(&commands);
+        run(&mut sim, 1);
+        let tile = TilePos::new(1, 4);
+        let (id, _) = sim.buildings().with_id_at(tile).expect("an assembler");
+        let network = sim.power().network(id).expect("a network");
+        assert_eq!((network.demand, network.available), (1_200, 900));
+        assert_eq!(sim.status(tile), Some(Status::LowPower));
+        // A gear takes 30 ticks at full speed and 40 at three quarters.
+        let gear = item(&sim, "gear");
+        let made_after = |sim: &mut Simulation, ticks| {
+            run(sim, ticks);
+            sim.statistics().produced(gear)
+        };
+        assert_eq!(made_after(&mut sim, 35), 0);
+        assert_eq!(made_after(&mut sim, 5), 16);
+    }
+
+    #[test]
+    fn labs_finish_a_technology_that_unlocks_a_recipe() {
+        let mut sim = rich_simulation(1);
+        let tile = TilePos::new(2, 0);
+        let pack = item(&sim, "science_1");
+        let (technology, definition) = sim
+            .content()
+            .technologies()
+            .next()
+            .map(|(id, technology)| (id, technology.clone()))
+            .expect("a technology");
+        let steel = recipe(&sim, BuildingKind::Furnace, "steel").expect("a recipe");
+        assert!(!sim.research().is_recipe_unlocked(sim.content(), steel));
+
+        sim.step(&power_supply(&sim, 1, 0));
+        sim.step(&[place(BuildingKind::Lab, 2, 0, Direction::North)]);
+        let before = sim.inventory().count(pack);
+        run(&mut sim, 5);
+        assert_eq!(sim.status(tile), Some(Status::NoResearch));
+        sim.step(&[Command::Research { technology }]);
+        assert_eq!(sim.status(tile), Some(Status::MissingItems));
+        for _ in 0..=definition.units * definition.unit_ticks {
+            sim.step(&[Command::PlaceItem { tile, item: pack }]);
+        }
+        assert!(sim.research().is_completed(technology));
+        assert!(sim.research().is_recipe_unlocked(sim.content(), steel));
+        // Apart from the packs still inside, exactly the needed number was used.
+        sim.step(&[Command::Remove { tile }]);
+        assert_eq!(before - sim.inventory().count(pack), definition.units);
+    }
+
+    #[test]
+    fn technologies_need_the_ones_before_them() {
+        let mut sim = rich_simulation(1);
+        let second = sim.content().technologies().nth(1).expect("two exist").0;
+        sim.step(&[Command::Research { technology: second }]);
+        assert_eq!(sim.research().current(), None);
     }
 }

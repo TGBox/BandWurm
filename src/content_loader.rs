@@ -41,6 +41,15 @@ fn explain(error: &ContentError) -> String {
         ContentError::WrongMachine(key) => {
             format!("Das Rezept „{key}“ gehört zu einem Gebäude ohne Rezepte.")
         }
+        ContentError::UnknownReference { technology, name } => {
+            format!("Die Technologie „{technology}“ nennt den unbekannten Namen „{name}“.")
+        }
+        ContentError::IncompleteTechnology(key) => {
+            format!("Der Technologie „{key}“ fehlen Pakete, Einheiten oder die Dauer.")
+        }
+        ContentError::WrongOrder(key) => {
+            format!("Die Technologie „{key}“ muss nach ihren Voraussetzungen stehen.")
+        }
         ContentError::MissingOre(ore) => {
             let name = match ore {
                 Ore::Iron => "Eisen",
@@ -66,6 +75,9 @@ pub fn building_name(kind: BuildingKind) -> &'static str {
         BuildingKind::Furnace => "Ofen",
         BuildingKind::Assembler => "Montagemaschine",
         BuildingKind::Chest => "Kiste",
+        BuildingKind::Pole => "Strommast",
+        BuildingKind::Generator => "Generator",
+        BuildingKind::Lab => "Labor",
     }
 }
 

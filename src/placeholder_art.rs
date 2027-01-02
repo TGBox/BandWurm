@@ -92,6 +92,12 @@ pub fn item_icon(shape: ItemShape) -> Image {
                 (x + 2 * y) % 6 < 4 && dx < 13 && dy < 13,
                 (x + 2 * y) % 6 < 2,
             ),
+            ItemShape::Flask => {
+                let neck = dx < 4 && y < 6;
+                let body = y >= 5 && dx < 2 * (y as i32 - 3) && y < 15;
+                (neck || body, y > 8)
+            }
+            ItemShape::Core => (distance_squared < 200, distance_squared < 50),
             ItemShape::Chip => (
                 dx < 10 && dy < 10 || (dx < 15 && y % 3 == 1),
                 dx < 6 && dy < 6,
