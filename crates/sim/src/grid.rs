@@ -1,10 +1,14 @@
+use serde::{Deserialize, Serialize};
+
 use crate::UNITS_PER_TILE;
 
 /// Tiles along one edge of a chunk.
 pub const CHUNK_SIZE: i32 = 32;
 
 /// Position of a tile. The tile covers the area from `x`/`y` up to the next tile.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct TilePos {
     pub x: i32,
     pub y: i32,
@@ -24,6 +28,16 @@ impl TilePos {
         Self::new(self.x + x, self.y + y)
     }
 
+    /// The adjacent tile in the given direction.
+    pub fn neighbor(self, direction: Direction) -> Self {
+        match direction {
+            Direction::North => self.offset(0, 1),
+            Direction::East => self.offset(1, 0),
+            Direction::South => self.offset(0, -1),
+            Direction::West => self.offset(-1, 0),
+        }
+    }
+
     pub fn chunk(self) -> ChunkPos {
         ChunkPos {
             x: self.x.div_euclid(CHUNK_SIZE),
@@ -38,7 +52,9 @@ impl TilePos {
 }
 
 /// Position of a chunk, counted in chunks.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct ChunkPos {
     pub x: i32,
     pub y: i32,
@@ -68,7 +84,9 @@ impl ChunkPos {
 }
 
 /// One of the four directions a building can face.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub enum Direction {
     #[default]
     North,
@@ -85,6 +103,14 @@ impl Direction {
             Self::South => Self::West,
             Self::West => Self::North,
         }
+    }
+
+    pub fn opposite(self) -> Self {
+        self.clockwise().clockwise()
+    }
+
+    pub fn counterclockwise(self) -> Self {
+        self.opposite().clockwise()
     }
 }
 

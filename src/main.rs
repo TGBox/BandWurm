@@ -1,27 +1,47 @@
+// Without this, Windows opens a console next to the game.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod build_menu;
+mod building_panel;
+mod content_loader;
+mod game_menu;
+mod inventory_view;
+mod item_view;
 mod placeholder_art;
+mod research_view;
+mod save_files;
 mod simulation;
+mod sounds;
+mod statistics_view;
+mod tutorial;
+mod ui;
 mod world_view;
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
 
-use bevy::app::AppExit;
+use bandwurm_sim::{Content, Simulation};
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResolution};
-use build_menu::{BuildMenuPlugin, BuildMode};
-use simulation::{ActiveSimulation, SimulationPlugin};
+use build_menu::BuildMenuPlugin;
+use building_panel::BuildingPanelPlugin;
+use game_menu::GameMenuPlugin;
+use inventory_view::InventoryViewPlugin;
+use item_view::ItemViewPlugin;
+use research_view::ResearchViewPlugin;
+use simulation::{new_seed, SimulationPlugin};
+use sounds::SoundPlugin;
+use statistics_view::StatisticsViewPlugin;
+use tutorial::TutorialPlugin;
+use ui::UiPlugin;
 use world_view::WorldViewPlugin;
 
 const WINDOW_TITLE: &str = "BandWurm";
 const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
-const CONTROLS_HINT: &str =
-    "WASD / Pfeiltasten: Bewegen | Mausrad: Zoom | F11: Vollbild | ESC: Beenden
-1-5: Gebäude wählen | Linksklick: Bauen | R: Drehen | Rechtsklick: Abreißen";
 
 fn main() {
-    App::new()
-        .insert_resource(ClearColor(Color::srgb_u8(26, 27, 38)))
+    let mut app = App::new();
+    app.insert_resource(ClearColor(Color::srgb_u8(26, 27, 38)))
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: WINDOW_TITLE.into(),
@@ -32,17 +52,57 @@ fn main() {
             }),
             ..default()
         }))
-        .add_plugins((
-            replace_default_font,
-            SimulationPlugin {
-                seed: choose_seed(),
+        .add_plugins(replace_default_font)
+        .add_systems(Update, toggle_fullscreen);
+    match content_loader::load_content() {
+        Ok(content) => add_game(&mut app, content),
+        Err(message) => show_error(&mut app, message),
+    }
+    app.run();
+}
+
+fn add_game(app: &mut App, content: Content) {
+    app.add_plugins((
+        SimulationPlugin(Simulation::new(choose_seed(), Arc::new(content))),
+        WorldViewPlugin,
+        ItemViewPlugin,
+        UiPlugin,
+        BuildMenuPlugin,
+        BuildingPanelPlugin,
+        InventoryViewPlugin,
+        GameMenuPlugin,
+        ResearchViewPlugin,
+        StatisticsViewPlugin,
+        SoundPlugin,
+        TutorialPlugin,
+    ));
+}
+
+/// Shows only a message, because the game cannot start.
+fn show_error(app: &mut App, message: String) {
+    error!("{message}");
+    app.add_systems(
+        Update,
+        |keys: Res<ButtonInput<KeyCode>>, mut exit: MessageWriter<AppExit>| {
+            if keys.just_pressed(KeyCode::Escape) {
+                exit.write(AppExit::Success);
+            }
+        },
+    )
+    .add_systems(Startup, move |mut commands: Commands| {
+        commands.spawn(Camera2d);
+        commands.spawn((
+            Node {
+                margin: UiRect::all(Val::Auto),
+                max_width: Val::Percent(80.0),
+                ..default()
             },
-            WorldViewPlugin,
-            BuildMenuPlugin,
-        ))
-        .add_systems(Startup, spawn_help)
-        .add_systems(Update, handle_window_controls)
-        .run();
+            children![ui::label(
+                format!("BandWurm kann nicht starten.\n\n{message}\n\nESC: Beenden"),
+                18.0
+            )],
+        ));
+    });
 }
 
 /// Bevy's built-in font has no umlauts, so all text uses a complete one instead.
@@ -59,63 +119,18 @@ fn choose_seed() -> u64 {
     std::env::args()
         .nth(1)
         .and_then(|argument| argument.parse().ok())
-        .unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |elapsed| elapsed.as_secs())
-        })
+        .unwrap_or_else(new_seed)
 }
 
-fn spawn_help(mut commands: Commands, active: Res<ActiveSimulation>) {
-    let seed = active.get().map().seed();
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(20.0),
-            top: Val::Px(16.0),
-            flex_direction: FlexDirection::Column,
-            row_gap: Val::Px(6.0),
-            ..default()
-        },
-        children![
-            (
-                Text::new("BandWurm"),
-                TextFont {
-                    font_size: FontSize::Px(24.0),
-                    ..default()
-                },
-                TextColor(Color::WHITE),
-            ),
-            (
-                Text::new(format!("{CONTROLS_HINT}\nKarte: {seed}")),
-                TextFont {
-                    font_size: FontSize::Px(16.0),
-                    ..default()
-                },
-                TextColor(Color::srgb_u8(192, 202, 245)),
-            ),
-        ],
-    ));
-}
-
-fn handle_window_controls(
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    mut window_query: Query<&mut Window, With<PrimaryWindow>>,
-    mut build_mode: ResMut<BuildMode>,
-    mut exit_writer: MessageWriter<AppExit>,
+fn toggle_fullscreen(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
 ) {
-    // ESC first puts the selected building away and quits only without one.
-    if keyboard_input.just_pressed(KeyCode::Escape) && !build_mode.cancel() {
-        exit_writer.write(AppExit::Success);
-    }
-
-    if keyboard_input.just_pressed(KeyCode::F11) {
-        if let Ok(mut window) = window_query.single_mut() {
-            window.mode = if window.mode == WindowMode::Windowed {
-                WindowMode::BorderlessFullscreen(MonitorSelection::Current)
-            } else {
-                WindowMode::Windowed
-            };
-        }
+    if keys.just_pressed(KeyCode::F11) {
+        window.mode = if window.mode == WindowMode::Windowed {
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        } else {
+            WindowMode::Windowed
+        };
     }
 }

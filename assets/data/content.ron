@@ -1,0 +1,66 @@
+// Gegenstände, Rezepte, Forschung und Baukosten. Zeiten sind in Ticks angegeben (60 pro Sekunde).
+(
+    items: [
+        (key: "iron_ore", name: "Eisenerz", shape: Lump, color: (140, 170, 200)),
+        (key: "copper_ore", name: "Kupfererz", shape: Lump, color: (220, 130, 80)),
+        (key: "coal", name: "Kohle", shape: Lump, color: (55, 55, 62), fuel_ticks: 480),
+        (key: "iron_plate", name: "Eisenplatte", shape: Plate, color: (190, 200, 210)),
+        (key: "copper_plate", name: "Kupferplatte", shape: Plate, color: (230, 140, 90)),
+        (key: "steel", name: "Stahl", shape: Plate, color: (120, 130, 150)),
+        (key: "gear", name: "Zahnrad", shape: Gear, color: (175, 180, 190)),
+        (key: "cable", name: "Kupferkabel", shape: Cable, color: (235, 150, 80)),
+        (key: "circuit", name: "Schaltkreis", shape: Chip, color: (90, 190, 100)),
+        (key: "science_1", name: "Forschungspaket I", shape: Flask, color: (225, 90, 90)),
+        (key: "science_2", name: "Forschungspaket II", shape: Flask, color: (90, 150, 235)),
+        (key: "motor", name: "Motor", shape: Core, color: (210, 190, 110)),
+        (key: "worm_core", name: "Bandwurm-Kern", shape: Core, color: (205, 110, 230)),
+    ],
+    recipes: [
+        (key: "iron_plate", machine: Furnace, ticks: 120, inputs: {"iron_ore": 1}, outputs: {"iron_plate": 1}),
+        (key: "copper_plate", machine: Furnace, ticks: 120, inputs: {"copper_ore": 1}, outputs: {"copper_plate": 1}),
+        (key: "steel", machine: Furnace, ticks: 480, inputs: {"iron_plate": 5}, outputs: {"steel": 1}),
+        (key: "gear", machine: Assembler, ticks: 30, inputs: {"iron_plate": 2}, outputs: {"gear": 1}),
+        (key: "cable", machine: Assembler, ticks: 30, inputs: {"copper_plate": 1}, outputs: {"cable": 2}),
+        (key: "circuit", machine: Assembler, ticks: 60, inputs: {"iron_plate": 1, "cable": 3}, outputs: {"circuit": 1}),
+        (key: "science_1", machine: Assembler, ticks: 240, inputs: {"gear": 1, "copper_plate": 1}, outputs: {"science_1": 1}),
+        (key: "science_2", machine: Assembler, ticks: 300, inputs: {"steel": 1, "circuit": 1}, outputs: {"science_2": 1}),
+        (key: "motor", machine: Assembler, ticks: 180, inputs: {"steel": 1, "gear": 2, "circuit": 1}, outputs: {"motor": 1}),
+        (key: "worm_core", machine: Assembler, ticks: 1200, inputs: {"steel": 10, "circuit": 20, "motor": 10}, outputs: {"worm_core": 1}),
+    ],
+    // Eine Technologie braucht `units` Einheiten. Jede Einheit verbraucht die Pakete
+    // und beschäftigt ein Labor für `unit_ticks`.
+    technologies: [
+        (key: "steel", name: "Stahl", units: 15, unit_ticks: 300, packs: {"science_1": 1}, recipes: ["steel"]),
+        (key: "logistics", name: "Logistik", units: 15, unit_ticks: 300, packs: {"science_1": 1}, buildings: [Splitter, Tunnel]),
+        (key: "science_2", name: "Bessere Forschung", units: 25, unit_ticks: 300, packs: {"science_1": 1}, requires: ["steel"], recipes: ["science_2"]),
+        (key: "motor", name: "Motoren", units: 30, unit_ticks: 360, packs: {"science_1": 1, "science_2": 1}, requires: ["science_2"], recipes: ["motor"]),
+        (key: "worm_core", name: "Bandwurm-Kern", units: 50, unit_ticks: 480, packs: {"science_1": 1, "science_2": 1}, requires: ["motor"], recipes: ["worm_core"]),
+    ],
+    // Das Spiel ist gewonnen, sobald so viele hergestellt wurden.
+    goal: (item: "worm_core", count: 5),
+    ores: {
+        Iron: "iron_ore",
+        Copper: "copper_ore",
+        Coal: "coal",
+    },
+    building_costs: {
+        Belt: {"iron_plate": 1},
+        Inserter: {"iron_plate": 1, "gear": 1, "circuit": 1},
+        Drill: {"iron_plate": 10, "gear": 3, "circuit": 2},
+        Furnace: {"iron_plate": 8},
+        Assembler: {"iron_plate": 9, "gear": 5, "circuit": 3},
+        Chest: {"iron_plate": 6},
+        Pole: {"iron_plate": 1, "copper_plate": 1},
+        Generator: {"iron_plate": 10, "gear": 5},
+        Lab: {"iron_plate": 10, "gear": 5, "circuit": 5},
+        Splitter: {"iron_plate": 5, "circuit": 2},
+        Tunnel: {"iron_plate": 5},
+    },
+    start_items: {
+        "coal": 50,
+        "iron_plate": 250,
+        "copper_plate": 50,
+        "gear": 60,
+        "circuit": 50,
+    },
+)
