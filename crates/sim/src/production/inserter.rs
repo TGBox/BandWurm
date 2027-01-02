@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{deliver, Container, Status, Surroundings, FULL_SPEED};
-use crate::{Building, BuildingId, BuildingKind, ItemId};
+use crate::{Building, BuildingId, ItemId};
 
 /// Work needed to swing the arm from one side to the other.
 const SWING_WORK: u32 = 24 * FULL_SPEED;
@@ -75,10 +75,10 @@ fn take_wanted_item(
     let mut source_container = containers.remove(&source_id);
     let target_container = containers.get(&target_id);
     let wanted = |item: ItemId| {
-        target.kind == BuildingKind::Belt
+        target.kind.is_belt()
             || target_container.is_some_and(|container| container.accepts(content, research, item))
     };
-    let taken = if source.kind == BuildingKind::Belt {
+    let taken = if source.kind.is_belt() {
         world.belts.take(source_tile, wanted)
     } else {
         source_container

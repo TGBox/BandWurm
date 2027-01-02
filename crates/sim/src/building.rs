@@ -17,10 +17,12 @@ pub enum BuildingKind {
     Pole,
     Generator,
     Lab,
+    Splitter,
+    Tunnel,
 }
 
 impl BuildingKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Belt,
         Self::Inserter,
         Self::Drill,
@@ -30,12 +32,19 @@ impl BuildingKind {
         Self::Pole,
         Self::Generator,
         Self::Lab,
+        Self::Splitter,
+        Self::Tunnel,
     ];
 
     /// Edge length of the square footprint in tiles.
     pub fn size(self) -> i32 {
         match self {
-            Self::Belt | Self::Inserter | Self::Chest | Self::Pole => 1,
+            Self::Belt
+            | Self::Inserter
+            | Self::Chest
+            | Self::Pole
+            | Self::Splitter
+            | Self::Tunnel => 1,
             Self::Drill | Self::Furnace | Self::Generator => 2,
             Self::Assembler | Self::Lab => 3,
         }
@@ -43,7 +52,20 @@ impl BuildingKind {
 
     /// Whether the building faces a direction and can be rotated.
     pub fn has_direction(self) -> bool {
-        matches!(self, Self::Belt | Self::Inserter | Self::Drill)
+        matches!(
+            self,
+            Self::Belt | Self::Inserter | Self::Drill | Self::Splitter | Self::Tunnel
+        )
+    }
+
+    /// Whether items can be put on and taken from the building like a belt.
+    pub fn is_belt(self) -> bool {
+        matches!(self, Self::Belt | Self::Tunnel)
+    }
+
+    /// Whether the building is part of the belt network.
+    pub(crate) fn moves_items(self) -> bool {
+        self.is_belt() || self == Self::Splitter
     }
 
     /// Whether the building turns items into others by recipe.

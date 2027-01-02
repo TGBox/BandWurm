@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.11.0
+
+- 2027-01-02 (f7f5c84): feat: add tunnels and splitters
+
 ## SemVer v0.10.0
 
-- 2027-01-02 (a7c3676): build: optimize release builds and hide the console window
+- 2027-01-02 (f86c683): build: optimize release builds and hide the console window
 - 2027-01-02 (9983b83): feat: add electricity, research and a goal to reach
 
 ## SemVer v0.9.0

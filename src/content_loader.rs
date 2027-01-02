@@ -78,6 +78,8 @@ pub fn building_name(kind: BuildingKind) -> &'static str {
         BuildingKind::Pole => "Strommast",
         BuildingKind::Generator => "Generator",
         BuildingKind::Lab => "Labor",
+        BuildingKind::Splitter => "Verteiler",
+        BuildingKind::Tunnel => "Tunnelband",
     }
 }
 

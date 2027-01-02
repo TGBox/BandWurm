@@ -45,7 +45,9 @@ fn draw_belt_items(
     let mut visible_items = simulation
         .belts()
         .items()
-        .filter(|belt_item| visible_area.contains(tile_corner(belt_item.tile)))
+        .filter(|belt_item| {
+            !belt_item.is_hidden && visible_area.contains(tile_corner(belt_item.tile))
+        })
         .map(|belt_item| (position_on_belt(&belt_item), belt_item.item))
         .chain(held_items(simulation).filter(|(position, _)| visible_area.contains(*position)));
     for (mut transform, mut sprite, mut visibility) in &mut sprites {
@@ -135,6 +137,7 @@ mod tests {
             entry,
             direction,
             offset,
+            is_hidden: false,
         })
     }
 

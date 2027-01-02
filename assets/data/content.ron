@@ -31,6 +31,7 @@
     // und beschäftigt ein Labor für `unit_ticks`.
     technologies: [
         (key: "steel", name: "Stahl", units: 15, unit_ticks: 300, packs: {"science_1": 1}, recipes: ["steel"]),
+        (key: "logistics", name: "Logistik", units: 15, unit_ticks: 300, packs: {"science_1": 1}, buildings: [Splitter, Tunnel]),
         (key: "science_2", name: "Bessere Forschung", units: 25, unit_ticks: 300, packs: {"science_1": 1}, requires: ["steel"], recipes: ["science_2"]),
         (key: "motor", name: "Motoren", units: 30, unit_ticks: 360, packs: {"science_1": 1, "science_2": 1}, requires: ["science_2"], recipes: ["motor"]),
         (key: "worm_core", name: "Bandwurm-Kern", units: 50, unit_ticks: 480, packs: {"science_1": 1, "science_2": 1}, requires: ["motor"], recipes: ["worm_core"]),
@@ -52,6 +53,8 @@
         Pole: {"iron_plate": 1, "copper_plate": 1},
         Generator: {"iron_plate": 10, "gear": 5},
         Lab: {"iron_plate": 10, "gear": 5, "circuit": 5},
+        Splitter: {"iron_plate": 5, "circuit": 2},
+        Tunnel: {"iron_plate": 5},
     },
     start_items: {
         "coal": 50,

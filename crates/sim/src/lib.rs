@@ -21,7 +21,7 @@ mod research;
 mod save;
 mod statistics;
 
-pub use belt::{BeltItem, Belts, Lane, BELT_SPEED, ITEM_SPACING};
+pub use belt::{BeltItem, Belts, Lane, BELT_SPEED, ITEM_SPACING, TUNNEL_REACH};
 pub use building::{Building, BuildingId, BuildingKind, Buildings, PlacementError};
 pub use content::{
     Content, ContentError, ItemDefinition, ItemShape, Recipe, RecipeId, Technology, TechnologyId,
@@ -146,6 +146,9 @@ impl Simulation {
         }
         self.power.update_connections(&self.buildings);
         self.belts.advance();
+        for item in self.belts.take_homeless() {
+            self.inventory.add(item, 1);
+        }
         self.production.advance(Surroundings {
             content: &self.content,
             buildings: &self.buildings,
@@ -178,8 +181,8 @@ impl Simulation {
             } => {
                 if self.check_placement(kind, origin).is_ok() {
                     self.inventory.take_all(self.content.building_cost(kind));
-                    if kind == BuildingKind::Belt {
-                        self.belts.set(origin, direction);
+                    if kind.moves_items() {
+                        self.belts.set(kind, origin, direction);
                     }
                     let id = self.buildings.insert(Building {
                         kind,
@@ -191,8 +194,8 @@ impl Simulation {
             }
             Command::Rotate { tile } => {
                 if let Some(building) = self.buildings.rotate(tile) {
-                    if building.kind == BuildingKind::Belt {
-                        self.belts.set(tile, building.direction);
+                    if building.kind.moves_items() {
+                        self.belts.set(building.kind, tile, building.direction);
                     }
                 }
             }
@@ -205,7 +208,7 @@ impl Simulation {
                     for stack in self.content.building_cost(building.kind) {
                         self.inventory.add(stack.item, stack.count);
                     }
-                    if building.kind == BuildingKind::Belt {
+                    if building.kind.moves_items() {
                         for item in self.belts.remove(tile) {
                             self.inventory.add(item, 1);
                         }
@@ -243,9 +246,7 @@ impl Simulation {
     /// Puts an item on a belt or into a building. Returns whether there was room.
     fn hand_over(&mut self, tile: TilePos, item: ItemId) -> bool {
         match self.buildings.with_id_at(tile) {
-            Some((_, building)) if building.kind == BuildingKind::Belt => {
-                self.belts.place(tile, item)
-            }
+            Some((_, building)) if building.kind.is_belt() => self.belts.place(tile, item),
             Some((id, _)) => self.production.put(&self.content, &self.research, id, item),
             None => false,
         }
@@ -379,6 +380,19 @@ mod tests {
         Simulation::with_inventory(seed, content, inventory)
     }
 
+    fn unlock_everything(sim: &mut Simulation) {
+        let technologies: Vec<_> = sim
+            .content()
+            .technologies()
+            .map(|(id, technology)| (id, technology.units))
+            .collect();
+        for (id, units) in technologies {
+            for _ in 0..units {
+                sim.research.finish_unit(&sim.content, id);
+            }
+        }
+    }
+
     fn item(sim: &Simulation, key: &str) -> ItemId {
         sim.content().item_by_key(key).expect("known item")
     }
@@ -462,6 +476,7 @@ mod tests {
         for seed in 0..20 {
             let mut dice = Dice(seed);
             let mut sim = rich_simulation(1);
+            unlock_everything(&mut sim);
             let kinds = ["iron_ore", "copper_ore", "coal"].map(|key| item(&sim, key));
             let mut most_on_belts = 0;
             for tick in 0..3_000 {
@@ -476,8 +491,12 @@ mod tests {
                     Direction::West,
                 ][dice.roll(4) as usize];
                 commands.push(match dice.roll(12) {
-                    0..=3 => Command::Build {
-                        kind: BuildingKind::Belt,
+                    roll @ 0..=3 => Command::Build {
+                        kind: match roll {
+                            0 => BuildingKind::Tunnel,
+                            1 if dice.roll(2) == 0 => BuildingKind::Splitter,
+                            _ => BuildingKind::Belt,
+                        },
                         origin: dice.tile(),
                         direction,
                     },
@@ -489,7 +508,7 @@ mod tests {
 
                 let mut on_belts = Inventory::default();
                 for belt_item in sim.belts().items() {
-                    assert!(sim.buildings().at(belt_item.tile).is_some());
+                    assert!(belt_item.is_hidden || sim.buildings().at(belt_item.tile).is_some());
                     on_belts.add(belt_item.item, 1);
                 }
                 most_on_belts = most_on_belts.max(on_belts.total());
@@ -1041,8 +1060,12 @@ mod tests {
     #[test]
     fn technologies_need_the_ones_before_them() {
         let mut sim = rich_simulation(1);
-        let second = sim.content().technologies().nth(1).expect("two exist").0;
-        sim.step(&[Command::Research { technology: second }]);
+        let (locked, _) = sim
+            .content()
+            .technologies()
+            .find(|(_, technology)| !technology.requires.is_empty())
+            .expect("one builds on another");
+        sim.step(&[Command::Research { technology: locked }]);
         assert_eq!(sim.research().current(), None);
     }
 }

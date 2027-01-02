@@ -36,7 +36,7 @@ impl Plugin for WorldViewPlugin {
                     draw_ground,
                     redraw_mined_ground,
                     (draw_buildings, update_status_lights).chain(),
-                    draw_wires,
+                    (draw_wires, draw_tunnels),
                     (move_player_and_camera, zoom_camera).chain(),
                 ),
             );
@@ -127,6 +127,8 @@ fn building_color(kind: BuildingKind) -> Color {
         BuildingKind::Pole => Color::srgb_u8(165, 125, 85),
         BuildingKind::Generator => Color::srgb_u8(200, 95, 60),
         BuildingKind::Lab => Color::srgb_u8(150, 110, 200),
+        BuildingKind::Splitter => Color::srgb_u8(225, 205, 120),
+        BuildingKind::Tunnel => Color::srgb_u8(135, 110, 50),
     }
 }
 
@@ -255,6 +257,20 @@ fn draw_wires(active: Res<ActiveSimulation>, mut gizmos: Gizmos) {
     let center = |tile| tile_corner(tile) + TILE_SIZE / 2.0;
     for &(from, to) in active.get().power().wires() {
         gizmos.line_2d(center(from), center(to), Color::srgb_u8(215, 150, 90));
+    }
+}
+
+/// Connects the ends of every tunnel with a dashed line.
+fn draw_tunnels(active: Res<ActiveSimulation>, mut gizmos: Gizmos) {
+    for (entrance, exit) in active.get().belts().tunnels() {
+        let start = tile_corner(entrance) + TILE_SIZE / 2.0;
+        let end = tile_corner(exit) + TILE_SIZE / 2.0;
+        let dashes = (start.distance(end) / 8.0) as usize;
+        for dash in (1..dashes).step_by(2) {
+            let point = |index: usize| start.lerp(end, index as f32 / dashes as f32);
+            let color = Color::srgba(0.95, 0.85, 0.4, 0.6);
+            gizmos.line_2d(point(dash), point(dash + 1), color);
+        }
     }
 }
 

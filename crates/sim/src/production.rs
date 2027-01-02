@@ -96,7 +96,10 @@ impl Production {
 
     pub(crate) fn add(&mut self, id: BuildingId, kind: BuildingKind) {
         match kind {
-            BuildingKind::Belt | BuildingKind::Pole => {}
+            BuildingKind::Belt
+            | BuildingKind::Tunnel
+            | BuildingKind::Splitter
+            | BuildingKind::Pole => {}
             BuildingKind::Drill => {
                 self.drills.insert(id, Drill::default());
             }
@@ -266,7 +269,7 @@ fn deliver(
     let Some((id, building)) = world.buildings.with_id_at(tile) else {
         return false;
     };
-    if building.kind == BuildingKind::Belt {
+    if building.kind.is_belt() {
         return world.belts.drop_from_side(tile, movement, item);
     }
     containers

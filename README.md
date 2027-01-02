@@ -1,6 +1,6 @@
 # BandWurm
 
-![Version](https://img.shields.io/badge/version-0.10.0-blue?style=flat)
+![Version](https://img.shields.io/badge/version-0.11.0-blue?style=flat)
 
 A factorio inspired factory building game.
 

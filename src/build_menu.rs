@@ -14,7 +14,8 @@ use crate::ui::{button, label, set_text, Active, ButtonAction, ButtonPressed, Po
 use crate::world_view::{building_extent, insert_building_art, Art};
 
 const GHOST_LAYER: f32 = 20.0;
-const SELECTION_KEYS: [KeyCode; BuildingKind::ALL.len()] = [
+/// Keys for the first buildings. The others are chosen by mouse.
+const SELECTION_KEYS: [KeyCode; 10] = [
     KeyCode::Digit1,
     KeyCode::Digit2,
     KeyCode::Digit3,
@@ -24,6 +25,7 @@ const SELECTION_KEYS: [KeyCode; BuildingKind::ALL.len()] = [
     KeyCode::Digit7,
     KeyCode::Digit8,
     KeyCode::Digit9,
+    KeyCode::Digit0,
 ];
 
 pub struct BuildMenuPlugin;
@@ -40,7 +42,12 @@ impl Plugin for BuildMenuPlugin {
                     select_tool,
                     rotate,
                     (use_tool, remove_and_mine, collect),
-                    (draw_ghost, highlight_selection, show_hint),
+                    (
+                        draw_ghost,
+                        highlight_selection,
+                        show_hint,
+                        hide_locked_buildings,
+                    ),
                 )
                     .chain(),
             );
@@ -85,6 +92,10 @@ impl BuildMode {
 #[derive(Resource, Default)]
 struct HoveredTile(Option<TilePos>);
 
+/// The button that selects a building.
+#[derive(Component)]
+struct BuildingEntry(BuildingKind);
+
 #[derive(Component)]
 struct HintText;
 
@@ -102,6 +113,14 @@ fn explain(error: PlacementError, kind: BuildingKind, simulation: &Simulation) -
             format!("Dir fehlt Material. Nötig: {}", cost_text(simulation, kind))
         }
     }
+}
+
+/// Whether there is anything to see or set inside a building.
+fn has_panel(kind: BuildingKind) -> bool {
+    !matches!(
+        kind,
+        BuildingKind::Belt | BuildingKind::Tunnel | BuildingKind::Splitter
+    )
 }
 
 fn cost_text(simulation: &Simulation, kind: BuildingKind) -> String {
@@ -147,9 +166,16 @@ fn spawn_menu(mut commands: Commands) {
             ))
             .with_children(|row| {
                 for (index, kind) in BuildingKind::ALL.into_iter().enumerate() {
-                    let text = format!("{} {}", index + 1, building_name(kind));
-                    row.spawn(button(ButtonAction::SelectTool(Tool::Build(kind))))
-                        .with_child(label(text, 16.0));
+                    let text = match index {
+                        0..9 => format!("{} {}", index + 1, building_name(kind)),
+                        9 => format!("0 {}", building_name(kind)),
+                        _ => building_name(kind).to_owned(),
+                    };
+                    row.spawn((
+                        BuildingEntry(kind),
+                        button(ButtonAction::SelectTool(Tool::Build(kind))),
+                    ))
+                    .with_child(label(text, 16.0));
                 }
             });
         });
@@ -243,7 +269,7 @@ fn use_tool(
             if buttons.just_pressed(MouseButton::Left) {
                 let building = simulation.buildings().at(tile);
                 open.0 = building
-                    .filter(|building| building.kind != BuildingKind::Belt)
+                    .filter(|building| has_panel(building.kind))
                     .map(|_| tile);
             }
         }
@@ -308,6 +334,27 @@ fn draw_ghost(
         Transform::from_translation(position.extend(GHOST_LAYER)),
     ));
     insert_building_art(&mut ghost, &art, kind, mode.direction, color);
+}
+
+/// Shows only buildings that the player can build.
+fn hide_locked_buildings(
+    active: Res<ActiveSimulation>,
+    mut entries: Query<(&BuildingEntry, &mut Node)>,
+) {
+    let simulation = active.get();
+    for (entry, mut node) in &mut entries {
+        let is_unlocked = simulation
+            .research()
+            .is_building_unlocked(simulation.content(), entry.0);
+        let display = if is_unlocked {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
 }
 
 fn highlight_selection(mode: Res<BuildMode>, mut buttons: Query<(&ButtonAction, &mut Active)>) {
