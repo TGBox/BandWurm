@@ -116,7 +116,7 @@ fn spawn_panel(commands: &mut Commands, simulation: &Simulation, art: &Art, kind
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(16.0),
-                top: Val::Px(130.0),
+                top: Val::Px(150.0),
                 width: Val::Px(300.0),
                 padding: UiRect::all(Val::Px(12.0)),
                 flex_direction: FlexDirection::Column,

@@ -265,16 +265,16 @@ fn age_text(time: SystemTime) -> String {
 
 fn spawn_notice(mut commands: Commands) {
     commands.spawn((
-        NoticeText,
         Pickable::IGNORE,
         GlobalZIndex(20),
         Node {
             position_type: PositionType::Absolute,
             top: Val::Px(16.0),
-            left: Val::Percent(45.0),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
             ..default()
         },
-        label("", 18.0),
+        children![(NoticeText, Pickable::IGNORE, label("", 18.0))],
     ));
 }
 

@@ -11,6 +11,7 @@ mod placeholder_art;
 mod research_view;
 mod save_files;
 mod simulation;
+mod tutorial;
 mod ui;
 mod world_view;
 
@@ -25,17 +26,14 @@ use game_menu::GameMenuPlugin;
 use inventory_view::InventoryViewPlugin;
 use item_view::ItemViewPlugin;
 use research_view::ResearchViewPlugin;
-use simulation::{new_seed, ActiveSimulation, SimulationPlugin};
+use simulation::{new_seed, SimulationPlugin};
+use tutorial::TutorialPlugin;
 use ui::UiPlugin;
 use world_view::WorldViewPlugin;
 
 const WINDOW_TITLE: &str = "BandWurm";
 const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
-const CONTROLS_HINT: &str =
-    "WASD / Pfeiltasten: Bewegen | Mausrad: Zoom | F11: Vollbild | ESC: Menü
-1-9: Gebäude wählen | Linksklick: Bauen, ablegen, öffnen | R: Drehen
-Rechtsklick: Abreißen, Erz abbauen | F: Fertiges nehmen | T: Forschung";
 
 fn main() {
     let mut app = App::new();
@@ -70,9 +68,8 @@ fn add_game(app: &mut App, content: Content) {
         InventoryViewPlugin,
         GameMenuPlugin,
         ResearchViewPlugin,
-    ))
-    .add_systems(Startup, spawn_help)
-    .add_systems(Update, show_seed);
+        TutorialPlugin,
+    ));
 }
 
 /// Shows only a message, because the game cannot start.
@@ -117,47 +114,6 @@ fn choose_seed() -> u64 {
         .nth(1)
         .and_then(|argument| argument.parse().ok())
         .unwrap_or_else(new_seed)
-}
-
-/// Shows the seed of the current map.
-#[derive(Component)]
-struct SeedText;
-
-fn show_seed(active: Res<ActiveSimulation>, mut text: Single<&mut Text, With<SeedText>>) {
-    let seed = active.get().map().seed();
-    ui::set_text(&mut text, format!("Karte: {seed}"));
-}
-
-fn spawn_help(mut commands: Commands) {
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(20.0),
-            top: Val::Px(16.0),
-            flex_direction: FlexDirection::Column,
-            row_gap: Val::Px(6.0),
-            ..default()
-        },
-        children![
-            (
-                Text::new("BandWurm"),
-                TextFont {
-                    font_size: FontSize::Px(24.0),
-                    ..default()
-                },
-                TextColor(Color::WHITE),
-            ),
-            (
-                Text::new(CONTROLS_HINT),
-                TextFont {
-                    font_size: FontSize::Px(16.0),
-                    ..default()
-                },
-                TextColor(Color::srgb_u8(192, 202, 245)),
-            ),
-            (SeedText, ui::label("", 14.0)),
-        ],
-    ));
 }
 
 fn toggle_fullscreen(

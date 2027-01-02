@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.12.0
+
+- 2027-01-02 (9ee7aa9): feat: guide new players through the first steps
+
 ## SemVer v0.11.0
 
-- 2027-01-02 (f7f5c84): feat: add tunnels and splitters
+- 2027-01-02 (4272483): feat: add tunnels and splitters
 
 ## SemVer v0.10.0
 
