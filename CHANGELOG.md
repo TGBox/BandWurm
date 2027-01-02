@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.14.1
+
+- 2027-01-02 (937bbc7): fix: keep progress when the window is closed
+
 ## SemVer v0.14.0
 
-- 2027-01-02 (4bc5a92): feat: play short tones for building, research and winning
+- 2027-01-02 (fb524a7): feat: play short tones for building, research and winning
 
 ## SemVer v0.13.0
 

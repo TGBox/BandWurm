@@ -1,6 +1,6 @@
 # BandWurm
 
-![Version](https://img.shields.io/badge/version-0.14.0-blue?style=flat)
+![Version](https://img.shields.io/badge/version-0.14.1-blue?style=flat)
 
 A factorio inspired factory building game.
 
@@ -12,7 +12,7 @@ Dieses Spiel basiert auf **Bevy Engine (ECS, 2D & 3D)**.
 
 - **WASD / Pfeiltasten:** Spielerfigur bewegen
 - **Mausrad:** Zoomen
-- **1 bis 9:** Gebäude wählen, dieselbe Taste oder ESC legt es wieder weg
+- **1 bis 9, 0 oder Mausklick:** Gebäude wählen, dieselbe Taste oder ESC legt es wieder weg
 - **Linksklick:** Bauen, ohne Auswahl ein Gebäude öffnen und zum Beispiel sein Rezept wählen
 - **Rechtsklick:** Gebäude abreißen oder Erz von Hand abbauen (gedrückt halten)
 - **F:** Fertige Gegenstände aus einem Gebäude oder von einem Band nehmen
@@ -20,6 +20,9 @@ Dieses Spiel basiert auf **Bevy Engine (ECS, 2D & 3D)**.
 - **R:** Gewähltes Gebäude drehen, ohne Auswahl das Gebäude unter der Maus
 - **F11:** Vollbildmodus umschalten (Toggle zwischen Fenster- und Vollbildmodus)
 - **T:** Forschung ansehen und auswählen
+- **P:** Produktion der letzten Minute ansehen
+- **M:** Ton aus- und einschalten
+- **F1:** Steuerung anzeigen
 - **F5 / F9:** Spiel speichern / laden
 - **ESC:** Auswahl aufheben, ohne Auswahl das Menü öffnen (das Spiel steht dabei still)
 - **Entkoppelte Spiellogik:** Die Simulation in `crates/sim` läuft ohne Bevy mit 60 festen Ticks pro Sekunde
@@ -75,6 +78,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo build --release
 ```
 
+Die Datei `target/release/BandWurm.exe` läuft ohne weitere Dateien. Liegt daneben `assets/data/content.ron`, verwendet das Spiel diese Inhalte.
+
 ## Projektstruktur
 
 ```text
@@ -98,6 +103,9 @@ BandWurm/
 │   ├── save_files.rs      # Spielstände sicher schreiben & lesen
 │   ├── item_view.rs       # Gegenstände auf Förderbändern und in Greifern
 │   ├── inventory_view.rs  # Inventar der Spielfigur
+│   ├── sounds.rs          # Im Code erzeugte Töne
+│   ├── statistics_view.rs # Übersicht der Produktion
+│   ├── tutorial.rs        # Erste Schritte & Steuerung
 │   ├── ui.rs              # Gemeinsame Bausteine der Oberfläche
 │   └── placeholder_art.rs # Im Code erzeugte Platzhalter-Texturen
 ├── Cargo.toml

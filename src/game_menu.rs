@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use bandwurm_sim::{Simulation, TICKS_PER_SECOND};
-use bevy::app::AppExit;
+use bevy::app::{AppExit, OnAppExitSystems};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
@@ -42,7 +42,8 @@ impl Plugin for GameMenuPlugin {
                 )
                     .chain(),
             )
-            .add_systems(Last, save_on_exit);
+            // Closing the window ends the game only during `Last`.
+            .add_systems(Last, save_on_exit.in_set(OnAppExitSystems));
     }
 }
 
