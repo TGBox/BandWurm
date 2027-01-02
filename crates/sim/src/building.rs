@@ -139,6 +139,11 @@ impl Buildings {
         self.by_id.iter().map(|(&id, building)| (id, building))
     }
 
+    /// Number of buildings in the world.
+    pub fn count(&self) -> usize {
+        self.by_id.len()
+    }
+
     pub fn get(&self, id: BuildingId) -> Option<&Building> {
         self.by_id.get(&id)
     }

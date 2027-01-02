@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Status;
 use crate::power::GENERATOR_POWER;
-use crate::{Content, Inventory, ItemId};
+use crate::{Content, Inventory, ItemId, ItemStack, Statistics};
 
 /// Pieces of fuel that fit into a generator.
 const MAX_FUEL: u32 = 5;
@@ -41,11 +41,15 @@ impl Generator {
     }
 
     /// Power that the generator can deliver in this tick.
-    pub(super) fn prepare(&mut self, content: &Content) -> u32 {
+    pub(super) fn prepare(&mut self, content: &Content, statistics: &mut Statistics) -> u32 {
         if self.energy < GENERATOR_POWER {
             let next = self.fuel.iter().next();
             if let Some(fuel) = next {
                 self.fuel.take(fuel.item, 1);
+                statistics.record_consumption(ItemStack {
+                    item: fuel.item,
+                    count: 1,
+                });
                 self.energy += content.item(fuel.item).fuel_ticks * GENERATOR_POWER;
             }
         }

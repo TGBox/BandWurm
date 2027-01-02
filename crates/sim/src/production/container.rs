@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Generator, Lab, Status, FULL_SPEED};
-use crate::{BuildingKind, Content, Inventory, ItemId, Recipe, RecipeId, Research, Statistics};
+use crate::{
+    BuildingKind, Content, Inventory, ItemId, ItemStack, Recipe, RecipeId, Research, Statistics,
+};
 
 /// Number of items that fit into a chest.
 pub const CHEST_CAPACITY: u32 = 400;
@@ -248,13 +250,16 @@ impl Crafter {
         if self.progress.is_none() {
             let can_start =
                 !self.is_output_full(recipe) && self.inputs.contains_all(&recipe.inputs);
-            if !can_start || speed == 0 || !self.heat_up(content) {
+            if !can_start || speed == 0 || !self.heat_up(content, statistics) {
                 return;
             }
             self.inputs.take_all(&recipe.inputs);
+            for stack in &recipe.inputs {
+                statistics.record_consumption(*stack);
+            }
             self.progress = Some(0);
         }
-        if !self.heat_up(content) {
+        if !self.heat_up(content, statistics) {
             return;
         }
         if self.needs_fuel() {
@@ -268,12 +273,12 @@ impl Crafter {
         self.progress = None;
         for stack in &recipe.outputs {
             self.outputs.add(stack.item, stack.count);
-            statistics.record_production(stack.item, stack.count);
+            statistics.record_production(*stack);
         }
     }
 
     /// Burns the next piece of fuel if necessary. Returns whether the machine can run.
-    fn heat_up(&mut self, content: &Content) -> bool {
+    fn heat_up(&mut self, content: &Content, statistics: &mut Statistics) -> bool {
         if !self.needs_fuel() || self.heat > 0 {
             return true;
         }
@@ -281,6 +286,10 @@ impl Crafter {
             return false;
         };
         self.fuel.take(fuel.item, 1);
+        statistics.record_consumption(ItemStack {
+            item: fuel.item,
+            count: 1,
+        });
         self.heat = content.item(fuel.item).fuel_ticks;
         true
     }

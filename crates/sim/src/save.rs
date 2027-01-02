@@ -12,7 +12,7 @@ use crate::{Content, Simulation};
 
 const MARKER: &str = "BandWurm-Spielstand";
 /// Increases whenever older saves can no longer be read.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// Why a save cannot be loaded.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

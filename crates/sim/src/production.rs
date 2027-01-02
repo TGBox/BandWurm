@@ -198,7 +198,9 @@ impl Production {
                 Container::Crafter(crafter) => {
                     crafter.advance(world.content, world.statistics, speed);
                 }
-                Container::Lab(lab) => lab.advance(world.content, world.research, speed),
+                Container::Lab(lab) => {
+                    lab.advance(world.content, world.research, world.statistics, speed);
+                }
                 Container::Chest(_) | Container::Generator(_) => {}
             }
         }
@@ -214,7 +216,9 @@ impl Production {
                 continue;
             };
             let available = match self.containers.get_mut(&id) {
-                Some(Container::Generator(generator)) => generator.prepare(world.content),
+                Some(Container::Generator(generator)) => {
+                    generator.prepare(world.content, world.statistics)
+                }
                 _ => 0,
             };
             let demand = if self.wants_to_work(world, id, building) {
@@ -238,7 +242,8 @@ impl Production {
             if let (Container::Generator(generator), Some(index)) =
                 (container, world.power.network_index(*id))
             {
-                let share = open_demand[index].min(generator.prepare(world.content));
+                let share =
+                    open_demand[index].min(generator.prepare(world.content, world.statistics));
                 generator.consume(share);
                 open_demand[index] -= share;
             }

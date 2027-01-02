@@ -158,6 +158,7 @@ impl Simulation {
             research: &mut self.research,
             statistics: &mut self.statistics,
         });
+        self.statistics.advance();
         self.tick += 1;
         if self.won_at.is_none() && self.is_goal_reached() {
             self.won_at = Some(self.tick);

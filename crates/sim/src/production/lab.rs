@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Status, FULL_SPEED};
-use crate::{Content, Inventory, ItemId, Research, TechnologyId};
+use crate::{Content, Inventory, ItemId, Research, Statistics, TechnologyId};
 
 /// Packs of each kind that fit into a lab.
 const MAX_PACKS: u32 = 4;
@@ -54,7 +54,13 @@ impl Lab {
         self.packs
     }
 
-    pub(super) fn advance(&mut self, content: &Content, research: &mut Research, speed: u32) {
+    pub(super) fn advance(
+        &mut self,
+        content: &Content,
+        research: &mut Research,
+        statistics: &mut Statistics,
+        speed: u32,
+    ) {
         if speed == 0 {
             return;
         }
@@ -66,6 +72,9 @@ impl Lab {
                 };
                 if !self.packs.take_all(&content.technology(technology).packs) {
                     return;
+                }
+                for stack in &content.technology(technology).packs {
+                    statistics.record_consumption(*stack);
                 }
                 research.start_unit(technology);
                 (technology, 0)

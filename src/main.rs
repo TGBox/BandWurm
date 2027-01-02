@@ -11,6 +11,7 @@ mod placeholder_art;
 mod research_view;
 mod save_files;
 mod simulation;
+mod statistics_view;
 mod tutorial;
 mod ui;
 mod world_view;
@@ -27,6 +28,7 @@ use inventory_view::InventoryViewPlugin;
 use item_view::ItemViewPlugin;
 use research_view::ResearchViewPlugin;
 use simulation::{new_seed, SimulationPlugin};
+use statistics_view::StatisticsViewPlugin;
 use tutorial::TutorialPlugin;
 use ui::UiPlugin;
 use world_view::WorldViewPlugin;
@@ -68,6 +70,7 @@ fn add_game(app: &mut App, content: Content) {
         InventoryViewPlugin,
         GameMenuPlugin,
         ResearchViewPlugin,
+        StatisticsViewPlugin,
         TutorialPlugin,
     ));
 }

@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.13.0
+
+- 2027-01-02 (72417c6): feat: show production statistics of the last minute
+
 ## SemVer v0.12.0
 
-- 2027-01-02 (9ee7aa9): feat: guide new players through the first steps
+- 2027-01-02 (53a0222): feat: guide new players through the first steps
 
 ## SemVer v0.11.0
 
